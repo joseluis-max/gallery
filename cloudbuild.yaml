@@ -77,9 +77,11 @@ steps:
       # into the image at build time and these --set-env-vars would be inert, which is the
       # precise failure PAYPHONE_STORE_ID already went through.
       - --set-env-vars=MONGODB_DB_NAME=gallery,STORAGE_DRIVER=gcs,GCS_BUCKET=valdiviezo-gallery,GCS_ORIGINALS_PREFIX=originals,GCS_PUBLIC_PREFIX=public,DOWNLOAD_TOKEN_TTL_DAYS=7,DOWNLOAD_TOKEN_MAX_USES=5,PAYPHONE_STORE_ID=b2152fd5-d437-4dd8-8976-16cac0d8b4be,EMAIL_DRIVER=mailgun,MAILGUN_DOMAIN=${_MAILGUN_DOMAIN},MAILGUN_FROM=${_MAILGUN_FROM}
-      # sharp on a 25MB original is memory- and CPU-hungry; the default 512MiB is not
-      # enough to hold a 24MP decode.
-      - --memory=512MiB
+      # sharp on a 25MB original is memory- and CPU-hungry, so watch this one: 512Mi is
+      # the Cloud Run default and a 24MP decode can sit right at its edge. Raise back to
+      # 1Gi if uploads start dying with a 503 / "memory limit exceeded" in the logs.
+      # The suffix must be Mi/Gi (Kubernetes quantity form) — MiB is rejected at deploy.
+      - --memory=512Mi
       - --cpu=1
       - --timeout=300
       - --max-instances=4
