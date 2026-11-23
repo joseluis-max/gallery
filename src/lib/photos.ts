@@ -137,8 +137,15 @@ export function getPhotoSrcset(
   return candidates.join(', ');
 }
 
-/** The order every listing uses — hand-set `order` first, then newest. */
-const PUBLISHED_SORT = { order: 1, createdAt: -1 } as const;
+/**
+ * The order every listing uses — hand-set `order` first, then newest, then `_id`.
+ *
+ * The `_id` is a tie-break and is load-bearing: photographs uploaded through the admin carry
+ * no `order` and, from one batch, often the same `createdAt`. Without a total order MongoDB
+ * is free to return tied photographs differently from one query to the next, so the grid and
+ * the previous/next links (see `getAdjacentPhotos`) could disagree about what follows what.
+ */
+const PUBLISHED_SORT = { order: 1, createdAt: -1, _id: 1 } as const;
 
 export async function getFeaturedPhotos(db: Db, limit = 6): Promise<PhotoDoc[]> {
   return db
@@ -200,6 +207,47 @@ export async function getGridPhotos(db: Db, filter: PublishedPhotosFilter = {}):
     .toArray();
 }
 
+
+/** The two things a previous/next link needs from the photograph it points at. */
+export type PhotoNeighbour = Pick<PhotoDoc, 'slug' | 'title'>;
+
+/**
+ * The entries either side of `slug` in `list`, or `null` at an end — no wrap-around, so the
+ * first photograph has no "previous" rather than silently linking to the last. An unknown
+ * slug has neither.
+ */
+export function pickNeighbours<T extends { slug: string }>(
+  list: readonly T[],
+  slug: string,
+): { prev: T | null; next: T | null } {
+  const index = list.findIndex((entry) => entry.slug === slug);
+  if (index === -1) return { prev: null, next: null };
+  return { prev: list[index - 1] ?? null, next: list[index + 1] ?? null };
+}
+
+/**
+ * The photographs before and after `photo` within the set it is browsed in: its competition,
+ * or the portfolio when it has none (`competitionId: null`). Same filter and same order as
+ * the grids, so "next" is the tile that follows it there.
+ *
+ * Fetches the whole (slug, title) list and indexes into it rather than querying `$lt`/`$gt`
+ * around the photograph: the sort mixes ascending and descending keys, and a photograph with
+ * no `order` sorts as null, so there is no single comparison that means "comes after". The
+ * list is a couple of hundred short rows at most and is fetched alongside the page's other
+ * queries.
+ */
+export async function getAdjacentPhotos(
+  db: Db,
+  photo: Pick<PhotoDoc, 'slug' | 'competitionId'>,
+): Promise<{ prev: PhotoNeighbour | null; next: PhotoNeighbour | null }> {
+  const siblings = await db
+    .collection<PhotoDoc>('photos')
+    .find(publishedQuery({ competitionId: photo.competitionId }))
+    .project<PhotoNeighbour>({ _id: 0, slug: 1, title: 1 })
+    .sort(PUBLISHED_SORT)
+    .toArray();
+  return pickNeighbours(siblings, photo.slug);
+}
 
 export async function getPhotoBySlug(db: Db, slug: string): Promise<PhotoDoc | null> {
   return db.collection<PhotoDoc>('photos').findOne({ slug, status: 'published' });

@@ -47,6 +47,11 @@ export interface Dictionary {
   portfolio: { title: string; intro: string; empty: string };
   detail: {
     back: string;
+    /** Previous / next photograph within the same competition (or the portfolio). */
+    prev: string;
+    next: string;
+    /** Accessible name of the previous/next group. */
+    photoNav: string;
     specs: { camera: string; lens: string; iso: string; aperture: string; shutter: string; location: string };
     buyDigital: string;
     /** Contains a `{remaining}` placeholder. */
@@ -372,6 +377,9 @@ export const es: Dictionary = {
   },
   detail: {
     back: 'Volver a la galería',
+    prev: 'Anterior',
+    next: 'Siguiente',
+    photoNav: 'Navegación entre fotografías',
     specs: {
       camera: 'Cámara',
       lens: 'Lente',

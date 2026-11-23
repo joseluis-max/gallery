@@ -1,13 +1,14 @@
 ---
 import BuyPanel from '../../../components/BuyPanel.astro';
 import Lightbox from '../../../components/Lightbox.astro';
+import PhotoNav from '../../../components/PhotoNav.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getCompetitionById } from '../../../lib/competitions';
 import { createStorage, getDbConfig } from '../../../lib/config';
 import { getDb } from '../../../lib/db';
 import { getDictionary, type Locale } from '../../../lib/i18n';
 import type { OrderDoc } from '../../../lib/orders';
-import { getPhotoBySlug, getPhotoImageUrls, getPhotoSrcset } from '../../../lib/photos';
+import { getAdjacentPhotos, getPhotoBySlug, getPhotoImageUrls, getPhotoSrcset, type PhotoNeighbour } from '../../../lib/photos';
 import { findActiveUserById } from '../../../lib/users';
 import { getSettings } from '../../../lib/settings';
 
@@ -41,6 +42,7 @@ let settings: Awaited<ReturnType<typeof getSettings>> | null = null;
 let digitalPriceCents = 0;
 let jsonLd: Record<string, unknown> | null = null;
 let competition: Awaited<ReturnType<typeof getCompetitionById>> = null;
+let adjacent: { prev: PhotoNeighbour | null; next: PhotoNeighbour | null } = { prev: null, next: null };
 
 // The credit balance is read from the user document, never from the session — the session
 // is a snapshot taken at sign-in and would show a stale count after a claim in another tab.
@@ -49,8 +51,8 @@ let ownedOrderId: string | undefined;
 let alreadyClaimed = false;
 
 if (photo) {
-  // Stage 2: all three need the photograph (or the viewer), and none needs another.
-  const [owned, competitionDoc, settingsDoc] = await Promise.all([
+  // Stage 2: all of these need the photograph (or the viewer), and none needs another.
+  const [owned, competitionDoc, settingsDoc, neighbours] = await Promise.all([
     // Anything this account already owns — bought or claimed — offers a fresh download
     // instead of selling the same file twice.
     viewer
@@ -60,6 +62,7 @@ if (photo) {
       : null,
     photo.competitionId ? getCompetitionById(db, photo.competitionId) : null,
     getSettings(db),
+    getAdjacentPhotos(db, photo),
   ]);
 
   if (viewer) freeDownloadsRemaining = viewer.freeDownloadsRemaining;
@@ -69,6 +72,7 @@ if (photo) {
   }
   competition = competitionDoc;
   settings = settingsDoc;
+  adjacent = neighbours;
   const storage = createStorage();
   urls = getPhotoImageUrls(photo, storage);
   srcset = getPhotoSrcset(photo, storage);
@@ -120,9 +124,17 @@ if (photo) {
   {
     photo && settings && urls && (
       <div class="mx-auto max-w-7xl px-4 py-8 md:px-8">
-        <a href={`/${lang}/gallery`} class="text-xs uppercase tracking-widest text-ink-muted hover:text-ink">
-          &larr; {t.detail.back}
-        </a>
+        <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <a href={`/${lang}/gallery`} class="text-xs uppercase tracking-widest text-ink-muted hover:text-ink">
+            &larr; {t.detail.back}
+          </a>
+          <PhotoNav
+            lang={lang}
+            prev={adjacent.prev && { slug: adjacent.prev.slug, title: adjacent.prev.title[lang] }}
+            next={adjacent.next && { slug: adjacent.next.slug, title: adjacent.next.title[lang] }}
+            labels={{ prev: t.detail.prev, next: t.detail.next, group: t.detail.photoNav }}
+          />
+        </div>
 
         {/* Photograph beside its details rather than stacked above them. The right column
             sticks so the price and download control stay in view next to a tall image

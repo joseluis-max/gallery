@@ -49,6 +49,9 @@ export const en: Dictionary = {
   },
   detail: {
     back: 'Back to gallery',
+    prev: 'Previous',
+    next: 'Next',
+    photoNav: 'Photograph navigation',
     specs: {
       camera: 'Camera',
       lens: 'Lens',

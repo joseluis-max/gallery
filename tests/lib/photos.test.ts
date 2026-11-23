@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Db } from 'mongodb';
+import { ObjectId, type Db } from 'mongodb';
 import {
+  getAdjacentPhotos,
   getGridPhotos,
   getPhotoImageUrls,
   getPhotoSrcset,
   getPublishedPhotos,
+  pickNeighbours,
   publicObjectKeys,
   putPhotoVariants,
   variantKey,
@@ -189,5 +191,70 @@ describe('getGridPhotos', () => {
 
     expect(withNull.calls.query).toEqual({ status: 'published', competitionId: null });
     expect(without.calls.query).toEqual({ status: 'published' });
+  });
+});
+
+describe('pickNeighbours', () => {
+  const list = [{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }];
+
+  it('returns both sides for a photograph in the middle', () => {
+    expect(pickNeighbours(list, 'b')).toEqual({ prev: { slug: 'a' }, next: { slug: 'c' } });
+  });
+
+  it('has no previous at the start and no next at the end — it does not wrap', () => {
+    expect(pickNeighbours(list, 'a')).toEqual({ prev: null, next: { slug: 'b' } });
+    expect(pickNeighbours(list, 'c')).toEqual({ prev: { slug: 'b' }, next: null });
+  });
+
+  it('has neither for a set of one', () => {
+    expect(pickNeighbours([{ slug: 'only' }], 'only')).toEqual({ prev: null, next: null });
+  });
+
+  it('has neither for a slug that is not in the set, or an empty set', () => {
+    expect(pickNeighbours(list, 'zzz')).toEqual({ prev: null, next: null });
+    expect(pickNeighbours([], 'a')).toEqual({ prev: null, next: null });
+  });
+});
+
+describe('getAdjacentPhotos', () => {
+  const title = (slug: string) => ({ es: slug, en: slug });
+  const rows = [
+    { slug: 'one', title: title('one') },
+    { slug: 'two', title: title('two') },
+    { slug: 'three', title: title('three') },
+  ];
+
+  it('finds the photographs either side, in the listing order', async () => {
+    const { db } = mockPhotosDb(rows);
+    const { prev, next } = await getAdjacentPhotos(db, { slug: 'two', competitionId: new ObjectId() });
+    expect(prev?.slug).toBe('one');
+    expect(next?.slug).toBe('three');
+  });
+
+  it("browses within the photograph's own competition, published only", async () => {
+    const competitionId = new ObjectId();
+    const { db, calls } = mockPhotosDb(rows);
+    await getAdjacentPhotos(db, { slug: 'two', competitionId });
+    expect(calls.query).toEqual({ status: 'published', competitionId });
+  });
+
+  it('browses the portfolio when the photograph has no competition', async () => {
+    const { db, calls } = mockPhotosDb(rows);
+    await getAdjacentPhotos(db, { slug: 'two', competitionId: null });
+    // `competitionId: null` must reach the query — dropping it would mix every event in.
+    expect(calls.query).toEqual({ status: 'published', competitionId: null });
+  });
+
+  it('uses the same total order as the grids, and only fetches what a link needs', async () => {
+    const adjacent = mockPhotosDb(rows);
+    const grid = mockPhotosDb();
+    await getAdjacentPhotos(adjacent.db, { slug: 'two', competitionId: null });
+    await getGridPhotos(grid.db, { competitionId: null });
+
+    expect(adjacent.calls.sort).toEqual(grid.calls.sort);
+    // The _id tie-break is what keeps photographs with identical `order`/`createdAt` in one
+    // agreed sequence between the grid and these links.
+    expect(adjacent.calls.sort).toEqual({ order: 1, createdAt: -1, _id: 1 });
+    expect(adjacent.calls.projection).toEqual({ _id: 0, slug: 1, title: 1 });
   });
 });
