@@ -52,6 +52,12 @@ export interface Dictionary {
     next: string;
     /** Accessible name of the previous/next group. */
     photoNav: string;
+    /** The enlarge control on the photograph. Contains a `{title}` placeholder. */
+    enlarge: string;
+    zoomIn: string;
+    zoomOut: string;
+    /** Back to the whole photograph fitted to the screen. */
+    zoomReset: string;
     specs: { camera: string; lens: string; iso: string; aperture: string; shutter: string; location: string };
     buyDigital: string;
     /** Contains a `{remaining}` placeholder. */
@@ -380,6 +386,10 @@ export const es: Dictionary = {
     prev: 'Anterior',
     next: 'Siguiente',
     photoNav: 'Navegación entre fotografías',
+    enlarge: 'Ampliar: {title}',
+    zoomIn: 'Acercar',
+    zoomOut: 'Alejar',
+    zoomReset: 'Ajustar a la pantalla',
     specs: {
       camera: 'Cámara',
       lens: 'Lente',

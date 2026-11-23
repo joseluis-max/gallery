@@ -11,9 +11,13 @@ interface Props {
   srcset?: string;
   aspectRatio: number;
   lqip: string;
+  /** Pixel width of the full public derivative: how far the enlarged view may zoom before it
+   *  is only upscaling, and the widest the enlarged photograph is ever drawn. */
+  photoWidth: number;
+  labels: { enlarge: string; close: string; zoomIn: string; zoomOut: string; zoomReset: string };
 }
 
-const { slug, title, webpUrl, jpegUrl, srcset, aspectRatio, lqip } = Astro.props;
+const { slug, title, webpUrl, jpegUrl, srcset, aspectRatio, lqip, photoWidth, labels } = Astro.props;
 
 /*
  * The hero is drawn in the left column of the detail page's two-column layout, capped by
@@ -23,6 +27,18 @@ const { slug, title, webpUrl, jpegUrl, srcset, aspectRatio, lqip } = Astro.props
  * back to 100vw and silently selects the largest file.
  */
 const HERO_SIZES = '(min-width: 1280px) 675px, (min-width: 768px) 54vw, 100vw';
+
+/*
+ * The enlarged photograph's box, fixed by CSS from the aspect ratio rather than left to
+ * whichever file is loaded: the hero's 1280px rendition and the full 2000px derivative then
+ * occupy exactly the same box, so the swap from one to the other sharpens in place instead
+ * of jumping. Never wider than the derivative itself (no upscaling past native size), and
+ * never taller than 90% of the viewport.
+ */
+const OVERLAY_BOX = `aspect-ratio: ${aspectRatio}; width: min(92vw, calc(90vh * ${aspectRatio}), ${photoWidth}px);`;
+
+const toolButton =
+  'inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-surface transition-colors hover:bg-black/65 aria-disabled:opacity-35 aria-disabled:hover:bg-black/45';
 ---
 
 {/*
@@ -37,7 +53,7 @@ const HERO_SIZES = '(min-width: 1280px) 675px, (min-width: 768px) 54vw, 100vw';
   class="group relative mx-auto block w-full cursor-zoom-in overflow-hidden bg-border"
   style={`aspect-ratio: ${aspectRatio}; max-height: 78vh; width: auto;`}
   data-lightbox-trigger
-  aria-label={`Enlarge: ${title}`}
+  aria-label={labels.enlarge}
 >
   <img src={lqip} alt="" aria-hidden="true" class="absolute inset-0 h-full w-full scale-105 object-cover blur-md" />
   <picture>
@@ -64,34 +80,81 @@ const HERO_SIZES = '(min-width: 1280px) 675px, (min-width: 768px) 54vw, 100vw';
 
 <div
   data-lightbox-overlay
-  class="fixed inset-0 z-50 hidden items-center justify-center bg-ink/90 p-4 backdrop-blur-sm"
+  data-photo-width={photoWidth}
+  class="fixed inset-0 z-50 hidden bg-ink/90 backdrop-blur-sm"
   role="dialog"
   aria-modal="true"
   aria-label={title}
 >
-  <button type="button" data-lightbox-close aria-label="Close" class="absolute right-4 top-4 text-3xl text-surface">
-    &times;
-  </button>
-  <div class="relative">
-    {/*
-      A bare <img> with NO `src`, and no <picture>/<source>, on purpose. A <source> inside a
-      <picture> is fetched as soon as the page loads — even inside a display:none overlay —
-      and overrides any `src` set later, so the 2000px file would download on every page
-      view and "show the hero first, sharpen after" could never work. The open handler
-      below fills `src` in: first the hero's already-decoded file, then the full one.
-    */}
-    <img
-      data-lightbox-image
-      data-full-webp={webpUrl}
-      data-full-jpeg={jpegUrl}
-      alt={title}
-      class="block max-h-[90vh] max-w-[92vw] object-contain"
-    />
-    <PhotoWatermark scale="hero" />
+  {/*
+    The stage is the whole viewport and owns every gesture: `touch-none` stops the browser
+    scrolling or page-zooming under a finger, so pan and pinch arrive here as pointer
+    events. Clicking the empty area around the photograph closes the view; dragging does not
+    (see the pointer handlers).
+  */}
+  <div data-lightbox-stage class="absolute inset-0 flex touch-none select-none items-center justify-center overflow-hidden">
+    {/* The transform is applied to this wrapper, not the <img>, so the on-page watermark
+        lattice scales with the photograph — zooming in must not shrink the mark relative to
+        the picture. `.photo-watermark` is pointer-events:none, so gestures still land on the
+        image and a right-click still targets the <img> (BaseLayout's contextmenu guard). */}
+    <div data-lightbox-pan class="relative" style={OVERLAY_BOX}>
+      {/*
+        A bare <img> with NO `src`, and no <picture>/<source>, on purpose. A <source> inside a
+        <picture> is fetched as soon as the page loads — even inside a display:none overlay —
+        and overrides any `src` set later, so the 2000px file would download on every page
+        view and "show the hero first, sharpen after" could never work. The open handler
+        below fills `src` in: first the hero's already-decoded file, then the full one.
+      */}
+      <img
+        data-lightbox-image
+        data-full-webp={webpUrl}
+        data-full-jpeg={jpegUrl}
+        alt={title}
+        draggable="false"
+        class="block h-full w-full object-contain"
+      />
+      <PhotoWatermark scale="hero" />
+    </div>
+  </div>
+
+  <div class="absolute right-4 top-4 z-10 flex items-center gap-2">
+    <button type="button" data-lightbox-zoom-out aria-label={labels.zoomOut} aria-disabled="true" class={toolButton}>
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+        <path d="M5 12h14" />
+      </svg>
+    </button>
+    <button type="button" data-lightbox-zoom-in aria-label={labels.zoomIn} class={toolButton}>
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+    </button>
+    <button type="button" data-lightbox-reset aria-label={labels.zoomReset} aria-disabled="true" class={toolButton}>
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+      </svg>
+    </button>
+    <button type="button" data-lightbox-close aria-label={labels.close} class={toolButton}>
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+    </button>
   </div>
 </div>
 
 <script>
+  const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+  /** Each +/- press, and each toolbar click, multiplies the zoom by this. */
+  const STEP = 1.6;
+  /** Where a double-click/double-tap lands, before the per-photograph ceiling. */
+  const DOUBLE_TAP_SCALE = 2.5;
+  /** Pointer travel (px) beyond which a press is a drag, not a tap. */
+  const DRAG_SLOP = 4;
+  /** Two taps closer than this in time (ms) and space (px) are a double-tap. */
+  const DOUBLE_TAP_MS = 320;
+  const DOUBLE_TAP_PX = 32;
+  const SMOOTH = 'transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1)';
+
   // Module scope, deliberately. This bundled module is evaluated once per full page load
   // and is NOT re-evaluated by ClientRouter navigations, so the flag survives exactly as
   // long as the document-level listener below does.
@@ -100,16 +163,24 @@ const HERO_SIZES = '(min-width: 1280px) 675px, (min-width: 768px) 54vw, 100vw';
   // element wholesale on every navigation (verified), so a flag parked there resets each
   // time and the guard would silently do nothing — which is precisely the leak this is
   // here to prevent.
-  let escapeBound = false;
+  let keysBound = false;
 
   document.addEventListener('astro:page-load', () => {
     const trigger = document.querySelector<HTMLButtonElement>('[data-lightbox-trigger]');
     const overlay = document.querySelector<HTMLElement>('[data-lightbox-overlay]');
-    const closeBtn = document.querySelector<HTMLButtonElement>('[data-lightbox-close]');
-    if (!trigger || !overlay || !closeBtn) return;
+    const stage = overlay?.querySelector<HTMLElement>('[data-lightbox-stage]');
+    const pan = overlay?.querySelector<HTMLElement>('[data-lightbox-pan]');
+    const closeBtn = overlay?.querySelector<HTMLButtonElement>('[data-lightbox-close]');
+    const zoomInBtn = overlay?.querySelector<HTMLButtonElement>('[data-lightbox-zoom-in]');
+    const zoomOutBtn = overlay?.querySelector<HTMLButtonElement>('[data-lightbox-zoom-out]');
+    const resetBtn = overlay?.querySelector<HTMLButtonElement>('[data-lightbox-reset]');
+    if (!trigger || !overlay || !stage || !pan || !closeBtn || !zoomInBtn || !zoomOutBtn || !resetBtn) return;
 
     const hero = trigger.querySelector<HTMLImageElement>('picture img');
     const overlayImage = overlay.querySelector<HTMLImageElement>('[data-lightbox-image]');
+    const photoWidth = Number(overlay.dataset.photoWidth) || 0;
+
+    // --- Showing the image -------------------------------------------------------------
 
     // Shows the hero's file immediately — it's already downloaded and decoded, so the
     // overlay opens with no blank frame — then swaps in the full-size derivative once it has
@@ -132,39 +203,269 @@ const HERO_SIZES = '(min-width: 1280px) 675px, (min-width: 768px) 54vw, 100vw';
       probe.src = full;
     };
 
+    // --- Zoom state --------------------------------------------------------------------
+
+    // The photograph's box is flex-centred in the stage and transformed about its own
+    // centre, so a point's screen position is `centre + (tx, ty) + scale * offsetFromCentre`.
+    // Everything below is that one formula, solved for whichever unknown is needed.
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+
+    /** How far in: 2.5x at least, up to the photograph's native pixels, never past 6x. A
+     *  strict native-pixel cap would allow barely 1.1x on a full-HD screen, which is no zoom
+     *  at all — past it the picture is upscaled, which is what zooming a photograph is. */
+    const maxScale = () => clamp(photoWidth / (pan.offsetWidth || 1), DOUBLE_TAP_SCALE, 6);
+
+    /** Keeps the photograph from being dragged off the screen: when it is larger than the
+     *  stage on an axis it may travel only as far as its edge meets the stage's; when it is
+     *  smaller it stays centred. */
+    const clampPan = () => {
+      const maxX = Math.max(0, (pan.offsetWidth * scale - stage.clientWidth) / 2);
+      const maxY = Math.max(0, (pan.offsetHeight * scale - stage.clientHeight) / 2);
+      tx = clamp(tx, -maxX, maxX);
+      ty = clamp(ty, -maxY, maxY);
+    };
+
+    const render = (smooth: boolean) => {
+      clampPan();
+      pan.style.transition = smooth ? SMOOTH : 'none';
+      // translate()/scale(), not translate3d(): a 3D transform can pin the raster at the
+      // initial scale, which is a soft photograph exactly when someone zooms to look closely.
+      pan.style.transform = scale === 1 && tx === 0 && ty === 0 ? '' : `translate(${tx}px, ${ty}px) scale(${scale})`;
+      stage.style.cursor = scale > 1 ? (dragging ? 'grabbing' : 'grab') : '';
+      zoomOutBtn.setAttribute('aria-disabled', String(scale <= 1));
+      resetBtn.setAttribute('aria-disabled', String(scale <= 1 && tx === 0 && ty === 0));
+      zoomInBtn.setAttribute('aria-disabled', String(scale >= maxScale() - 0.001));
+    };
+
+    /** Zooms to `target`, keeping the photograph point under (clientX, clientY) where it is. */
+    const zoomAt = (clientX: number, clientY: number, target: number, smooth: boolean) => {
+      const rect = stage.getBoundingClientRect();
+      const px = clientX - (rect.left + rect.width / 2);
+      const py = clientY - (rect.top + rect.height / 2);
+      const next = clamp(target, 1, maxScale());
+      const ratio = next / scale;
+      tx = px - ratio * (px - tx);
+      ty = py - ratio * (py - ty);
+      scale = next;
+      if (scale === 1) {
+        tx = 0;
+        ty = 0;
+      }
+      render(smooth);
+    };
+
+    const zoomAtCentre = (target: number) => {
+      const rect = stage.getBoundingClientRect();
+      zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, target, true);
+    };
+
+    const resetZoom = (smooth: boolean) => {
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      render(smooth);
+    };
+
+    zoomInBtn.addEventListener('click', () => zoomAtCentre(scale * STEP));
+    zoomOutBtn.addEventListener('click', () => zoomAtCentre(scale / STEP));
+    resetBtn.addEventListener('click', () => resetZoom(true));
+
+    // --- Gestures ----------------------------------------------------------------------
+
+    const pointers = new Map<number, { x: number; y: number }>();
+    let dragging = false;
+    let gesture: { x: number; y: number; tx: number; ty: number; moved: boolean; onBackdrop: boolean } | null = null;
+    let pinch: { dist: number; x: number; y: number } | null = null;
+    let lastTap: { time: number; x: number; y: number } | null = null;
+    /** Set when a press-and-release on the empty backdrop never travelled; the `click` that
+     *  follows acts on it (see the stage's click listener). */
+    let backdropTap = false;
+
+    const pinchState = () => {
+      const [a, b] = [...pointers.values()];
+      return { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+
+    // Wheel covers a mouse wheel and — because browsers report a trackpad pinch as a
+    // ctrl+wheel — a trackpad pinch too. Non-passive so the page itself doesn't scroll/zoom.
+    stage.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+        const speed = event.ctrlKey ? 0.01 : 0.0015;
+        zoomAt(event.clientX, event.clientY, scale * Math.exp(-event.deltaY * lines * speed), false);
+      },
+      { passive: false },
+    );
+
+    stage.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      backdropTap = false;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      try {
+        stage.setPointerCapture(event.pointerId);
+      } catch {
+        // A pointer that has already gone: nothing to capture, nothing to track.
+      }
+
+      if (pointers.size === 1) {
+        // Whether the press began on the empty backdrop has to be read here: once the stage
+        // captures the pointer, every later event reports the stage as its target.
+        gesture = { x: event.clientX, y: event.clientY, tx, ty, moved: false, onBackdrop: event.target === stage };
+      } else if (pointers.size === 2) {
+        pinch = pinchState();
+        if (gesture) gesture.moved = true;
+      }
+    });
+
+    stage.addEventListener('pointermove', (event) => {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (pointers.size >= 2 && pinch) {
+        const now = pinchState();
+        // Zoom by how much the fingers spread since the last event, about their midpoint,
+        // then follow the midpoint as it travels.
+        zoomAt(now.x, now.y, scale * (now.dist / pinch.dist), false);
+        tx += now.x - pinch.x;
+        ty += now.y - pinch.y;
+        pinch = now;
+        render(false);
+        return;
+      }
+
+      if (!gesture) return;
+      const dx = event.clientX - gesture.x;
+      const dy = event.clientY - gesture.y;
+      if (!gesture.moved && Math.hypot(dx, dy) > DRAG_SLOP) {
+        gesture.moved = true;
+        dragging = true;
+      }
+      if (gesture.moved && scale > 1) {
+        tx = gesture.tx + dx;
+        ty = gesture.ty + dy;
+        render(false);
+      }
+    });
+
+    const endPointer = (event: PointerEvent, cancelled: boolean) => {
+      if (!pointers.delete(event.pointerId)) return;
+      const finished = gesture;
+
+      if (pointers.size > 0) {
+        // One finger left after a pinch: carry on panning from where it now is, without a
+        // jump, and never treat the lift as a tap.
+        const [rest] = [...pointers.values()];
+        gesture = { x: rest.x, y: rest.y, tx, ty, moved: true, onBackdrop: false };
+        pinch = null;
+        return;
+      }
+
+      gesture = null;
+      pinch = null;
+      dragging = false;
+      render(false);
+      if (cancelled || !finished || finished.moved) return;
+
+      // A tap that never travelled. On the backdrop it dismisses — but through the `click`
+      // that follows, not here: closing on pointerup hides the overlay before the browser
+      // decides where that click lands, and on a touch screen it would land on the photograph
+      // underneath and open the view straight back up. On the photograph it only counts
+      // toward a double-tap, which is decided here rather than with `dblclick` because touch
+      // screens don't reliably produce one.
+      if (finished.onBackdrop) {
+        backdropTap = true;
+        return;
+      }
+      const time = performance.now();
+      if (
+        lastTap &&
+        time - lastTap.time < DOUBLE_TAP_MS &&
+        Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < DOUBLE_TAP_PX
+      ) {
+        lastTap = null;
+        zoomAt(event.clientX, event.clientY, scale > 1.01 ? 1 : DOUBLE_TAP_SCALE, true);
+      } else {
+        lastTap = { time, x: event.clientX, y: event.clientY };
+      }
+    };
+    stage.addEventListener('pointerup', (event) => endPointer(event, false));
+    stage.addEventListener('click', () => {
+      if (!backdropTap) return;
+      backdropTap = false;
+      closeBtn.click();
+    });
+    stage.addEventListener('pointercancel', (event) => endPointer(event, true));
+
+    // Rotating a phone or resizing a window changes how far the photograph can travel.
+    // Observing the stage (which belongs to this page and goes with it) rather than listening
+    // on `window`, which would stack one more listener per page view.
+    new ResizeObserver(() => {
+      if (scale > 1) render(false);
+    }).observe(stage);
+
+    // --- Opening and closing -----------------------------------------------------------
+
+    let returnFocusTo: HTMLElement | null = null;
+
     const open = () => {
       loadImage();
+      resetZoom(false);
+      returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       overlay.classList.remove('hidden');
-      overlay.classList.add('flex');
       document.body.style.overflow = 'hidden';
+      closeBtn.focus({ preventScroll: true });
     };
+    // The one way out — the toolbar button, the backdrop, and Escape all end up here, so
+    // there is exactly one place that has to remember to put the zoom back.
     const close = () => {
       overlay.classList.add('hidden');
-      overlay.classList.remove('flex');
       document.body.style.overflow = '';
+      resetZoom(false);
+      lastTap = null;
+      if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
+      returnFocusTo = null;
     };
 
     trigger.addEventListener('click', open);
     closeBtn.addEventListener('click', close);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) close();
-    });
 
-    // The three listeners above are on elements ClientRouter replaces, so they're
-    // discarded with the old DOM. This one is on `document`, which survives every
-    // navigation — without the guard it stacked up one more Escape handler per page view
-    // for the life of the session.
-    if (!escapeBound) {
-      escapeBound = true;
-      document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        // Re-queried per press rather than captured at bind time: the overlay this
-        // closure could have closed over belongs to whichever page happened to load first.
-        const current = document.querySelector<HTMLElement>('[data-lightbox-overlay]');
-        if (!current || current.classList.contains('hidden')) return;
-        current.classList.add('hidden');
-        current.classList.remove('flex');
-        document.body.style.overflow = '';
+    // The listeners above are on elements ClientRouter replaces, so they're discarded with
+    // the old DOM. This one is on `document`, which survives every navigation — without the
+    // guard it stacked up one more handler per page view for the life of the session. It
+    // presses the *current* page's buttons rather than calling this closure's functions: the
+    // closure that bound it belongs to whichever page happened to load first.
+    if (!keysBound) {
+      keysBound = true;
+      document.addEventListener('keydown', (event) => {
+        const current = document.querySelector<HTMLElement>('[data-lightbox-overlay]:not(.hidden)');
+        if (!current) return;
+        // Browser zoom shortcuts (ctrl/cmd +, -, 0) are the browser's, not ours.
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+        const press = (selector: string) => {
+          event.preventDefault();
+          current.querySelector<HTMLElement>(selector)?.click();
+        };
+        switch (event.key) {
+          case 'Escape':
+            press('[data-lightbox-close]');
+            break;
+          case '+':
+          case '=':
+            press('[data-lightbox-zoom-in]');
+            break;
+          case '-':
+          case '_':
+            press('[data-lightbox-zoom-out]');
+            break;
+          case '0':
+            press('[data-lightbox-reset]');
+            break;
+        }
       });
     }
   });

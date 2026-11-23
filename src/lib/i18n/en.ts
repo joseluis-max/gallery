@@ -52,6 +52,10 @@ export const en: Dictionary = {
     prev: 'Previous',
     next: 'Next',
     photoNav: 'Photograph navigation',
+    enlarge: 'Enlarge: {title}',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    zoomReset: 'Fit to screen',
     specs: {
       camera: 'Camera',
       lens: 'Lens',

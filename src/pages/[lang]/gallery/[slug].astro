@@ -149,6 +149,14 @@ if (photo) {
               srcset={srcset}
               aspectRatio={photo.aspectRatio}
               lqip={photo.lqip}
+              photoWidth={photo.width}
+              labels={{
+                enlarge: t.detail.enlarge.replace('{title}', title),
+                close: t.nav.close,
+                zoomIn: t.detail.zoomIn,
+                zoomOut: t.detail.zoomOut,
+                zoomReset: t.detail.zoomReset,
+              }}
             />
           </div>
 
