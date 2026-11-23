@@ -1,0 +1,22 @@
+---
+/**
+ * The default on-page watermark tiles, emitted once per page.
+ *
+ * Rendered by BaseLayout, which is what makes it safe for PhotoWatermark to name a scale
+ * and rely on this being present: every page that can render a photo tile or the lightbox
+ * is a BaseLayout page (the admin layout renders neither). If a new layout ever renders
+ * PhotoWatermark it has to include this too, or the lattice silently disappears — the
+ * test in tests/lib/watermarkOverlay.test.ts pins what this stylesheet must define.
+ *
+ * `is:inline` keeps it in the document rather than bundling it. That is also what lets
+ * ClientRouter treat it as an unchanged head element across navigations (identical nodes
+ * are kept, not re-inserted), so it is not re-applied on every page view.
+ */
+import { buildDefaultWatermarkCss } from '../lib/watermarkOverlay';
+import { defaultWatermarkConfig } from '../../watermark.config';
+
+// Defaults to the string burned into every derivative, so the two marks never disagree.
+const css = buildDefaultWatermarkCss(defaultWatermarkConfig.text);
+---
+
+<style is:inline set:html={css}></style>

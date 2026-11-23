@@ -66,6 +66,34 @@ export function buildWatermarkTile({ text, size, opacity = DEFAULT_OVERLAY_OPACI
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+export type WatermarkScale = 'tile' | 'hero';
+
+/** Edge of one repeat per scale, in CSS px. `tile` is for mosaic thumbnails, `hero` for the
+ *  detail image and the enlarged view — only the period changes, so the mark keeps the same
+ *  relative density at both. Shared by the component (`background-size`) and the stylesheet
+ *  below (the size the tile was drawn for), so the two cannot drift apart. */
+export const WATERMARK_TILE_PX: Record<WatermarkScale, number> = { tile: 120, hero: 220 };
+
+/**
+ * The stylesheet that paints each scale's default tile, to be emitted **once per page**.
+ *
+ * Every photo tile used to carry its own copy of the data URI in an inline `style`
+ * attribute — about 1 KB each, and 846 of them on the full gallery, so close to a megabyte
+ * of identical text. A tile now just names its scale (`data-scale`) and these two rules
+ * supply the image. The size is part of the rule because the tile was drawn for it.
+ *
+ * Selector contract with PhotoWatermark.astro: `.photo-watermark[data-scale="…"]`.
+ */
+export function buildDefaultWatermarkCss(text: string): string {
+  return (Object.keys(WATERMARK_TILE_PX) as WatermarkScale[])
+    .map((scale) => {
+      const size = WATERMARK_TILE_PX[scale];
+      const tile = buildWatermarkTile({ text, size });
+      return `.photo-watermark[data-scale="${scale}"]{background-image:url("${tile}");background-size:${size}px ${size}px}`;
+    })
+    .join('');
+}
+
 function clamp01(n: number): number {
   if (!Number.isFinite(n)) return DEFAULT_OVERLAY_OPACITY;
   return Math.min(1, Math.max(0, n));

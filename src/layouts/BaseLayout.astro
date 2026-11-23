@@ -3,6 +3,8 @@ import { ClientRouter } from 'astro:transitions';
 import ThemeToggle from '../components/ThemeToggle.astro';
 import ThemeScript from '../components/ThemeScript.astro';
 import MotionScript from '../components/MotionScript.astro';
+import TileTransition from '../components/TileTransition.astro';
+import WatermarkStyles from '../components/WatermarkStyles.astro';
 import { listPublishedCompetitions } from '../lib/competitions';
 import { getDbConfig } from '../lib/config';
 import { getDb } from '../lib/db';
@@ -79,6 +81,8 @@ const alternates = LOCALES.map((locale) => ({
 
     <ThemeScript />
     <MotionScript />
+    <TileTransition />
+    <WatermarkStyles />
 
     <ClientRouter />
 

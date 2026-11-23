@@ -1,0 +1,55 @@
+---
+/**
+ * Names exactly one photo for the grid <-> detail view transition, instead of naming all
+ * of them.
+ *
+ * Every grid tile used to carry `transition:name`. Astro emits a ~2.4 KB `<style>` block
+ * per named element, so the full gallery shipped 847 of them — about 2 MB of the 4.7 MB
+ * document — and the browser had to track ~850 named transition groups on every single
+ * navigation, to morph the one photo the visitor actually clicked.
+ *
+ * The name is now applied on demand, by a script that is bound once per full page load
+ * (BaseLayout renders this, and a module script is not re-evaluated by ClientRouter
+ * navigations) and delegates from `document`, so it covers every grid on every page:
+ *
+ *   - grid -> photo: on click, the clicked tile's image gets `photo-<slug>`, which is what
+ *     the hero on the detail page (Lightbox.astro, which keeps its `transition:name`) is
+ *     named too, so the browser morphs one into the other.
+ *   - photo -> grid: before the swap, the tile for the photo being left gets the same name
+ *     inside the incoming document, so the hero shrinks back into its tile.
+ *
+ * Being in BaseLayout rather than in PhotoCard or Lightbox is deliberate for the second
+ * case: the handler has to exist on the *detail* page, and a visitor who lands on a photo
+ * directly never loaded a gallery script. If the morph can't find a partner it degrades to
+ * a plain crossfade, so nothing breaks — it just looks less good.
+ */
+---
+
+<script>
+  /** `/<lang>/gallery/<slug>` — the detail page, as opposed to the gallery index. */
+  const DETAIL_PATH = /^\/(?:es|en)\/gallery\/([^/]+)\/?$/;
+
+  const nameFor = (slug: string) => `photo-${slug}`;
+
+  document.addEventListener('click', (event) => {
+    // Opening in a new tab/window or a modified click isn't a navigation of this page, so
+    // there is no transition to prepare — and the name would be left behind on the tile.
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    const link = (event.target as Element | null)?.closest('[data-tile-link]');
+    const image = link?.querySelector<HTMLElement>('[data-photo-slug]');
+    if (!image?.dataset.photoSlug) return;
+
+    image.style.viewTransitionName = nameFor(image.dataset.photoSlug);
+  });
+
+  document.addEventListener('astro:before-swap', (event) => {
+    const leaving = location.pathname.match(DETAIL_PATH);
+    if (!leaving) return;
+
+    const slug = decodeURIComponent(leaving[1]);
+    const tile = event.newDocument.querySelector<HTMLElement>(`[data-photo-slug="${CSS.escape(slug)}"]`);
+    if (tile) tile.style.viewTransitionName = nameFor(slug);
+  });
+</script>

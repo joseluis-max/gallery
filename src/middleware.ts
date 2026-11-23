@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
-import type { APIContext } from 'astro';
+import type { APIContext, MiddlewareNext } from 'astro';
 import { middleware as createI18nMiddleware } from 'astro:i18n';
+import { compressHtmlResponse } from './lib/compress';
 import { getDbConfig, getPublicSiteUrl } from './lib/config';
 import { isForbiddenCrossOriginRequest } from './lib/csrf';
 import { getDb } from './lib/db';
@@ -54,7 +55,10 @@ const i18nMiddleware = createI18nMiddleware({
   fallbackType: 'rewrite',
 });
 
-export const onRequest = defineMiddleware(async (context, next) => {
+// An explicit `Promise<Response>` rather than `defineMiddleware`'s inferred type, which
+// admits `void`: the wrapper below has to hand a Response to the compressor, and every branch
+// here does produce one.
+async function handleRequest(context: APIContext, next: MiddlewareNext): Promise<Response> {
   // CSRF, first and for every path — including /admin below, so the panel is covered by the
   // same rule as the public site. This lives here rather than in Astro's own
   // `security.checkOrigin` (switched off in astro.config.mjs) because that one compares
@@ -124,8 +128,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // `i18nMiddleware`'s declared type permits returning `void` (the generic
   // MiddlewareHandler shape), which it never actually does in practice here since it
-  // always either redirects/404s or delegates to `next()` — the `?? next()` is just to
-  // satisfy that broader type, not a real runtime fallback.
+  // always either redirects/404s or delegates to `next()` — the fallback to `next()` is
+  // just to satisfy that broader type, not a real runtime path.
   const result = await i18nMiddleware(context, next);
-  return result ?? next();
+  return result instanceof Response ? result : next();
+}
+
+// Outermost, so it sees whatever the chain above produced — a rendered page, a rewrite to
+// the admin entry point, or a redirect. Not in dev: Vite post-processes dev HTML on its
+// way out, and an already-gzipped body is not something it can do that to.
+export const onRequest = defineMiddleware(async (context, next) => {
+  const response = await handleRequest(context, next);
+  return import.meta.env.DEV ? response : compressHtmlResponse(context.request, response);
 });

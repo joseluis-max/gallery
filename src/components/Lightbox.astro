@@ -31,9 +31,11 @@ const { slug, title, webpUrl, jpegUrl, aspectRatio, lqip } = Astro.props;
   <picture>
     <source srcset={webpUrl} type="image/webp" />
     {/*
-      `transition:name` must stay exactly `photo-${slug}` — PhotoCard.astro uses the same
-      string, and the pair is what morphs a grid tile into this hero. A mismatch degrades
-      silently to a crossfade with nothing failing loudly, so don't "tidy" it.
+      `transition:name` must stay exactly `photo-${slug}` — TileTransition.astro applies the
+      same string (`photo-<slug>`) to the clicked grid tile, and the pair is what morphs
+      that tile into this hero. A mismatch degrades silently to a crossfade with nothing
+      failing loudly, so don't "tidy" it. (Grid tiles no longer carry `transition:name`
+      themselves; naming all of them cost ~2 MB of generated CSS on the full gallery.)
     */}
     <img
       src={jpegUrl}

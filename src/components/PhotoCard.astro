@@ -61,7 +61,7 @@ const {
   data-reveal="photo"
   data-photo-title={title.toLowerCase()}
 >
-  <a href={href} class="photo-media absolute inset-0 block">
+  <a href={href} class="photo-media absolute inset-0 block" data-tile-link>
     <img
       src={lqip}
       alt=""
@@ -71,12 +71,19 @@ const {
     />
     <picture class="photo-frame">
       <source srcset={webpUrl} type="image/webp" />
+      {/*
+        NOT `transition:name`. On the full gallery that put a ~2.4 KB generated <style> on
+        each of ~850 tiles (about 2 MB of HTML) and made the browser track every one of
+        them on every navigation. TileTransition.astro names just the clicked tile, on
+        demand, to the same `photo-${slug}` the hero in Lightbox.astro carries — it finds
+        this image through `data-photo-slug`.
+      */}
       <img
         src={jpegUrl}
         alt={title}
         loading={eager ? 'eager' : 'lazy'}
         decoding="async"
-        transition:name={`photo-${slug}`}
+        data-photo-slug={slug}
         class="photo-img relative h-full w-full object-cover"
       />
     </picture>
@@ -228,9 +235,11 @@ const {
     align-items: center;
     justify-content: center;
     border-radius: 9999px;
-    background-color: rgb(0 0 0 / 0.45);
+    /* No `backdrop-filter`: one on every tile (846 on the full gallery) is a compositing
+       layer apiece to blur a 2rem dot, and it is the scrolling that pays for it. The
+       slightly denser fill stands in for what the blur contributed. */
+    background-color: rgb(0 0 0 / 0.55);
     color: #fff;
-    backdrop-filter: blur(4px);
     opacity: 0;
     pointer-events: none;
     transform: translate3d(-0.25rem, 0.25rem, 0) scale(0.9);
@@ -259,9 +268,9 @@ const {
     align-items: center;
     justify-content: center;
     border-radius: 9999px;
-    background-color: rgb(0 0 0 / 0.5);
+    /* No `backdrop-filter` — see `.photo-open` above. */
+    background-color: rgb(0 0 0 / 0.58);
     color: #fff;
-    backdrop-filter: blur(4px);
     transition:
       background-color 0.15s ease,
       transform 0.1s ease;
