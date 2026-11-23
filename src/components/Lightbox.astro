@@ -176,6 +176,15 @@ const toolButton =
     const resetBtn = overlay?.querySelector<HTMLButtonElement>('[data-lightbox-reset]');
     if (!trigger || !overlay || !stage || !pan || !closeBtn || !zoomInBtn || !zoomOutBtn || !resetBtn) return;
 
+    // Rendered inside <main>, but it has to paint above the sticky header, which is main's
+    // sibling. BaseLayout's <main transition:animate> carries a view-transition-name, and an
+    // element with one is a stacking context — so the overlay's z-50 only ranks it *within*
+    // main, which as a whole sits below the header's z-30. Left there, the header's cart and
+    // account links lay over the toolbar and swallowed its clicks (the old close button was
+    // under it too). As a direct child of <body> the overlay competes with the header
+    // directly. ClientRouter replaces <body> on every navigation, so this doesn't accumulate.
+    if (overlay.parentElement !== document.body) document.body.append(overlay);
+
     const hero = trigger.querySelector<HTMLImageElement>('picture img');
     const overlayImage = overlay.querySelector<HTMLImageElement>('[data-lightbox-image]');
     const photoWidth = Number(overlay.dataset.photoWidth) || 0;

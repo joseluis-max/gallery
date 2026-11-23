@@ -31,7 +31,6 @@ const { lang, prev, next, labels } = Astro.props;
           href={`/${lang}/gallery/${prev.slug}`}
           rel="prev"
           data-photo-nav-link="prev"
-          data-astro-prefetch
           aria-label={`${labels.prev}: ${prev.title}`}
           class="text-ink-muted transition-colors hover:text-ink"
         >
@@ -47,7 +46,6 @@ const { lang, prev, next, labels } = Astro.props;
           href={`/${lang}/gallery/${next.slug}`}
           rel="next"
           data-photo-nav-link="next"
-          data-astro-prefetch
           aria-label={`${labels.next}: ${next.title}`}
           class="text-ink-muted transition-colors hover:text-ink"
         >
