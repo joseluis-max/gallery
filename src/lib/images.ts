@@ -22,9 +22,19 @@ export interface ExifData {
   takenAt?: Date;
 }
 
+/** One extra, smaller WebP rendition of a derivative. */
+export interface ImageVariant {
+  /** Real pixel width — also the `w` descriptor it carries in a `srcset`, and part of its key. */
+  width: number;
+  webp: Buffer;
+}
+
 export interface ProcessedImage {
   derivativeWebp: Buffer;
   derivativeJpeg: Buffer;
+  /** Smaller renditions (see `buildVariants`) so the grid and the detail page don't each
+   *  pull the full 2000px derivative to paint a few hundred pixels. */
+  variants: ImageVariant[];
   /** Post-rotation, authoritative — see the sharp .rotate()/.metadata() note below. */
   width: number;
   height: number;
@@ -36,6 +46,11 @@ export interface ProcessedImage {
 
 const DERIVATIVE_LONG_EDGE = 2000;
 const LQIP_LONG_EDGE = 20;
+
+/** Long edges of the smaller renditions: 640 serves grid tiles, 1280 the detail-page
+ *  hero. Anything at or above the derivative's own long edge is skipped, never upscaled. */
+export const VARIANT_LONG_EDGES = [640, 1280] as const;
+const VARIANT_WEBP_QUALITY = 80;
 
 /**
  * Shared by both the CLI ingest script and the admin browser-upload handler — this must
@@ -73,15 +88,50 @@ export async function processOriginal(inputBuffer: Buffer, watermark: WatermarkC
   const lqipBuffer = await sharp(preWatermark).resize(LQIP_LONG_EDGE).webp({ quality: 40 }).toBuffer();
   const lqip = `data:image/webp;base64,${lqipBuffer.toString('base64')}`;
 
+  // From the *finished* derivative, not by extending the pipeline above — see buildVariants.
+  const variants = await buildVariants(derivativeJpeg);
+
   return {
     derivativeWebp,
     derivativeJpeg,
+    variants,
     width,
     height,
     aspectRatio: width / height,
     lqip,
     exif,
   };
+}
+
+/**
+ * Smaller WebP renditions of an already-watermarked derivative.
+ *
+ * Takes the finished derivative's bytes rather than hanging a `.resize()` off the
+ * `watermarked` pipeline in processOriginal, and that is load-bearing: sharp applies
+ * `composite` AFTER `resize` no matter what order the calls are written in, so resizing
+ * that pipeline would lay the full-size watermark SVG over a small image at full-size
+ * coordinates — mis-scaled, and cut off or missing. Decoding the finished derivative
+ * means the mark is already in the pixels and simply scales down with them.
+ *
+ * Also what the backfill script feeds with the derivative already in storage, so new and
+ * existing photographs go through one implementation.
+ *
+ * Sequential on purpose: the server has 512Mi and has already 503'd on image processing.
+ */
+export async function buildVariants(derivative: Buffer): Promise<ImageVariant[]> {
+  const { width, height } = await sharp(derivative).metadata();
+  const longEdge = Math.max(width ?? 0, height ?? 0);
+
+  const variants: ImageVariant[] = [];
+  for (const edge of VARIANT_LONG_EDGES) {
+    if (edge >= longEdge) continue;
+    const { data, info } = await sharp(derivative)
+      .resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: VARIANT_WEBP_QUALITY })
+      .toBuffer({ resolveWithObject: true });
+    variants.push({ width: info.width, webp: data });
+  }
+  return variants;
 }
 
 function buildWatermarkSvg(

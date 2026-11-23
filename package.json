@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "ingest": "tsx scripts/ingest.ts",
+    "backfill-variants": "tsx scripts/backfill-variants.ts",
     "init-db": "tsx scripts/init-db.ts",
     "verify-storage": "tsx scripts/verify-storage.ts",
     "verify-email": "tsx scripts/verify-email.ts",

@@ -1,4 +1,5 @@
 import type { Db, ObjectId } from 'mongodb';
+import type { ImageVariant } from './images';
 import type { StorageAdapter } from './storage';
 
 export interface PhotoCapture {
@@ -24,7 +25,15 @@ export interface PhotoDoc {
   width: number;
   height: number;
   aspectRatio: number;
-  storage: { originalKey: string; publicKey: string };
+  storage: {
+    originalKey: string;
+    publicKey: string;
+    /** Pixel widths of the smaller WebP renditions that exist in the public bucket (see
+     *  `variantKey`). Absent on photographs ingested before renditions existed — and that
+     *  is a supported state, not a bug: `getPhotoSrcset` returns `undefined` for them and
+     *  every caller falls back to the full derivative until the backfill has run. */
+    variants?: number[];
+  };
   lqip: string;
   tags: string[];
   /** The competition this was shot at, or `null` for portfolio work (landscape,
@@ -51,6 +60,76 @@ export function getPhotoImageUrls(photo: Pick<PhotoDoc, 'storage'>, storage: Sto
   const webpKey = photo.storage.publicKey;
   const jpegKey = webpKey.replace(/\.webp$/i, '.jpg');
   return { webp: storage.publicUrl(webpKey), jpeg: storage.publicUrl(jpegKey) };
+}
+
+/**
+ * Object key of the `width`-px-wide WebP rendition of a photograph.
+ *
+ * Under a `variants/` prefix, not beside the derivative: slugs are `[a-z0-9-]` only, so no
+ * photograph's own key can ever contain a `/` — which means a slug like `dsc1-640w` can
+ * never collide with the rendition of `dsc1`. The width is the real pixel width, so the
+ * same number is the key's identity and the `srcset` descriptor.
+ */
+export function variantKey(publicKey: string, width: number): string {
+  const base = publicKey.replace(/\.webp$/i, '');
+  return `variants/${base}-${width}w.webp`;
+}
+
+/** Stores each rendition under its `variantKey` and returns the widths that were written —
+ *  exactly what belongs in `storage.variants`. Shared by the admin upload, the CLI ingest,
+ *  the seed script and the backfill, so the key convention exists in one place. */
+export async function putPhotoVariants(
+  storage: StorageAdapter,
+  publicKey: string,
+  variants: readonly ImageVariant[],
+): Promise<number[]> {
+  await Promise.all(
+    variants.map((variant) =>
+      storage.putObject({
+        bucket: 'public',
+        key: variantKey(publicKey, variant.width),
+        body: variant.webp,
+        contentType: 'image/webp',
+      }),
+    ),
+  );
+  return variants.map((variant) => variant.width);
+}
+
+/** Every object a photograph owns in the *public* bucket: the WebP derivative, its JPEG
+ *  twin, and each rendition. What deleting a photograph has to remove — missing one leaves
+ *  an orphan that is still publicly readable. */
+export function publicObjectKeys(photo: Pick<PhotoDoc, 'storage'>): string[] {
+  const { publicKey, variants = [] } = photo.storage;
+  return [
+    publicKey,
+    publicKey.replace(/\.webp$/i, '.jpg'),
+    ...variants.map((width) => variantKey(publicKey, width)),
+  ];
+}
+
+/**
+ * A `srcset` for the WebP `<source>`, or `undefined` when the photograph has no smaller
+ * renditions (not yet backfilled) — callers then render exactly what they did before, so
+ * deploying code ahead of the backfill breaks nothing.
+ *
+ * The full derivative is the last, widest candidate (`photo.width` is its authoritative
+ * post-rotation width), so a large or high-density screen still gets the sharp file.
+ * Whoever uses this must also supply `sizes`; without it the browser assumes 100vw and
+ * picks the largest file for every tile.
+ */
+export function getPhotoSrcset(
+  photo: Pick<PhotoDoc, 'storage' | 'width'>,
+  storage: StorageAdapter,
+): string | undefined {
+  const widths = [...new Set(photo.storage.variants ?? [])]
+    .filter((w) => Number.isFinite(w) && w > 0 && w < photo.width)
+    .sort((a, b) => a - b);
+  if (widths.length === 0) return undefined;
+
+  const candidates = widths.map((w) => `${storage.publicUrl(variantKey(photo.storage.publicKey, w))} ${w}w`);
+  candidates.push(`${storage.publicUrl(photo.storage.publicKey)} ${photo.width}w`);
+  return candidates.join(', ');
 }
 
 export async function getFeaturedPhotos(db: Db, limit = 6): Promise<PhotoDoc[]> {

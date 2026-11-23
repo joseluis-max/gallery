@@ -7,7 +7,7 @@ import { createStorage, getDbConfig } from '../../../lib/config';
 import { getDb } from '../../../lib/db';
 import { getDictionary, type Locale } from '../../../lib/i18n';
 import type { OrderDoc } from '../../../lib/orders';
-import { getPhotoBySlug, getPhotoImageUrls } from '../../../lib/photos';
+import { getPhotoBySlug, getPhotoImageUrls, getPhotoSrcset } from '../../../lib/photos';
 import { findActiveUserById } from '../../../lib/users';
 import { getSettings } from '../../../lib/settings';
 
@@ -25,6 +25,7 @@ if (!photo) {
 let title = '';
 let description = '';
 let urls: { webp: string; jpeg: string } | null = null;
+let srcset: string | undefined;
 let settings: Awaited<ReturnType<typeof getSettings>> | null = null;
 let digitalPriceCents = 0;
 let jsonLd: Record<string, unknown> | null = null;
@@ -58,6 +59,7 @@ if (photo) {
   settings = await getSettings(db);
   const storage = createStorage();
   urls = getPhotoImageUrls(photo, storage);
+  srcset = getPhotoSrcset(photo, storage);
   title = photo.title[lang];
   description = photo.description[lang];
   digitalPriceCents = photo.pricing?.digitalPriceCents ?? settings.digitalPriceCents;
@@ -120,6 +122,7 @@ if (photo) {
               title={title}
               webpUrl={urls.webp}
               jpegUrl={urls.jpeg}
+              srcset={srcset}
               aspectRatio={photo.aspectRatio}
               lqip={photo.lqip}
             />

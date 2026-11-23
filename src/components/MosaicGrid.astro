@@ -1,4 +1,5 @@
 ---
+import { TILE_CLASSES, tileSizes, tileTypeFor } from '../lib/mosaic';
 import PhotoCard from './PhotoCard.astro';
 
 export interface GridItem {
@@ -9,6 +10,9 @@ export interface GridItem {
   lqip: string;
   webpUrl: string;
   jpegUrl: string;
+  /** Smaller WebP renditions (see `getPhotoSrcset`); absent until the photograph has been
+   *  backfilled, in which case the tile uses `webpUrl` exactly as before. */
+  srcset?: string;
   photoId: string;
   /** Whether the viewer's session cart already holds this photo — read fresh on every
    *  render, same as the buy panel, so the toggle never opens showing a stale state.
@@ -40,29 +44,15 @@ const { items, showCart = true, addToCartLabel, removeFromCartLabel } = Astro.pr
  * rhythm rather than uniform rows or free-flowing masonry, with generous gaps standing in
  * for ma (間), the negative space those layouts lean on.
  *
- * Tailwind's class scanner needs the full class name literally in source to generate its
- * CSS — it can't see through `col-span-${n}` template interpolation — so tile shapes are
- * a lookup of complete, static class strings rather than assembled from numbers.
+ * The tile shapes (and the `sizes` each one's image needs) live in lib/mosaic.ts, next to
+ * the geometry they were derived from. Tailwind's class scanner needs the full class name
+ * literally in source to generate its CSS — it can't see through `col-span-${n}` template
+ * interpolation — and it reads that module too.
  */
-const TILE_CLASSES = {
-  feature: 'col-span-2 row-span-2 md:col-span-3 md:row-span-2',
-  wide: 'col-span-2 row-span-1',
-  tall: 'col-span-1 row-span-2',
-  small: 'col-span-1 row-span-1',
-} as const;
 
-type TileType = keyof typeof TILE_CLASSES;
-
-// Cycled by index for a rhythm that reads as curated rather than repetitive: an opening
-// feature, small accents, a couple of wide beats, and tall slots that double as the
-// natural home for any portrait-oriented photo (see isPortrait below).
-const PATTERN: TileType[] = ['feature', 'small', 'small', 'tall', 'small', 'wide', 'small', 'small', 'wide', 'tall', 'small'];
-
-function tileClassFor(item: GridItem, index: number): string {
-  const isPortrait = item.aspectRatio < 0.85;
-  const type = isPortrait ? 'tall' : PATTERN[index % PATTERN.length];
-  return TILE_CLASSES[type];
-}
+const tileTypes = items.map((item, i) => tileTypeFor(item.aspectRatio, i));
+const tileClasses = tileTypes.map((type) => TILE_CLASSES[type]);
+const sizes = items.map((item, i) => (item.srcset ? tileSizes(tileTypes[i], item.aspectRatio) : undefined));
 ---
 
 <!--
@@ -87,7 +77,9 @@ function tileClassFor(item: GridItem, index: number): string {
         lqip={item.lqip}
         webpUrl={item.webpUrl}
         jpegUrl={item.jpegUrl}
-        tileClass={tileClassFor(item, i)}
+        tileClass={tileClasses[i]}
+        srcset={item.srcset}
+        sizes={sizes[i]}
         eager={i < 4}
         photoId={item.photoId}
         showCart={showCart}

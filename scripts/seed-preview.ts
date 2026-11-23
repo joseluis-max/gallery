@@ -9,10 +9,11 @@
 // Not part of the production ingest path — real photos go through `pnpm ingest`, which
 // uploads to the configured bucket and defaults new photos to `draft` until reviewed.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { defaultWatermarkConfig } from '../watermark.config.ts';
 import { getDb } from '../src/lib/db.ts';
 import { processOriginal } from '../src/lib/images.ts';
+import { variantKey } from '../src/lib/photos.ts';
 import { getDbConfig } from './config.ts';
 
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.tiff', '.tif']);
@@ -57,6 +58,13 @@ async function main() {
 
     await writeFile(join(LOCAL_PUBLIC_DIR, publicWebpKey), processed.derivativeWebp);
     await writeFile(join(LOCAL_PUBLIC_DIR, publicJpegKey), processed.derivativeJpeg);
+    // Same key convention as the real storage drivers (variantKey), so the pages resolve
+    // the smaller renditions through `/local-public/` exactly as they would from a bucket.
+    for (const variant of processed.variants) {
+      const variantPath = join(LOCAL_PUBLIC_DIR, variantKey(publicWebpKey, variant.width));
+      await mkdir(dirname(variantPath), { recursive: true });
+      await writeFile(variantPath, variant.webp);
+    }
     // Deliberately NOT copying the original into public/local-public/ — that directory
     // is served statically by Astro, and putting a full-res original there (even for
     // local-only preview) would violate the one invariant this whole app exists to
@@ -82,6 +90,7 @@ async function main() {
           lqip: processed.lqip,
           'storage.originalKey': originalKey,
           'storage.publicKey': publicWebpKey,
+          'storage.variants': processed.variants.map((variant) => variant.width),
           title: meta?.title ?? { es: slug, en: slug },
           description: meta?.description ?? { es: '', en: '' },
           tags: meta?.tags ?? [],

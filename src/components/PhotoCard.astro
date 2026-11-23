@@ -8,6 +8,10 @@ interface Props {
   lqip: string;
   webpUrl: string;
   jpegUrl: string;
+  /** Smaller WebP renditions plus the `sizes` that picks between them. Both or neither:
+   *  a `srcset` without `sizes` makes the browser assume 100vw and take the largest file. */
+  srcset?: string;
+  sizes?: string;
   /** Grid placement utility classes (col/row span) for this card's slot in the mosaic —
    *  computed by the grid, not this component, so it stays layout-agnostic. */
   tileClass: string;
@@ -30,6 +34,8 @@ const {
   lqip,
   webpUrl,
   jpegUrl,
+  srcset,
+  sizes,
   tileClass,
   eager = false,
   photoId,
@@ -70,7 +76,7 @@ const {
       loading="eager"
     />
     <picture class="photo-frame">
-      <source srcset={webpUrl} type="image/webp" />
+      <source srcset={srcset && sizes ? srcset : webpUrl} sizes={srcset && sizes ? sizes : undefined} type="image/webp" />
       {/*
         NOT `transition:name`. On the full gallery that put a ~2.4 KB generated <style> on
         each of ~850 tiles (about 2 MB of HTML) and made the browser track every one of

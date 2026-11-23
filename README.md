@@ -213,6 +213,7 @@ pnpm dev
 | `pnpm check` | `astro check` — type-checks `.astro`/`.ts` |
 | `pnpm test` | Unit tests (vitest) |
 | `pnpm ingest <dir> [--collection=x] [--dry-run]` | Run the image pipeline over a folder |
+| `pnpm backfill-variants [--dry-run] [--limit=n]` | Create the smaller WebP renditions for photos ingested before they existed (see below) |
 | `pnpm run init-db` | Create Mongo collections + indexes |
 | `pnpm verify-storage` | Prove the configured bucket works *and* that originals aren't public |
 | `pnpm verify-email <address>` | Send a real test message through the configured provider |
@@ -296,6 +297,33 @@ admin pages render against real content and a real database with zero cloud setu
 Requires a real `MONGODB_URI`; touches neither GCS nor Payphone. Not part of the production
 ingest path — `pnpm ingest` (uploads to the bucket, defaults new photos to `draft`) is what actually publishes
 a shoot.
+
+### Smaller image renditions, and the one-time backfill
+
+The grid and the detail page used to download the full 2000px watermarked derivative for
+every image, including ~200px tiles. The pipeline now also writes two smaller WebP
+renditions of each photograph (640px and 1280px on the long edge) under `variants/` in the
+public bucket/prefix, records their widths in `storage.variants`, and the pages offer them
+through `srcset`/`sizes` so the browser picks the smallest file that is sharp enough. The
+full derivative stays the widest candidate and is what the lightbox zooms into.
+
+Photographs ingested **before** this existed have no `storage.variants`. The site keeps
+serving them the full derivative everywhere — nothing breaks, they are just not any faster —
+until you run, once after deploying:
+
+```bash
+pnpm backfill-variants --dry-run --limit=5   # see what it would do to a handful
+pnpm backfill-variants                       # then the lot
+```
+
+It reads each photograph's existing public derivative, writes the renditions, and records
+them. Safe to re-run: photographs that are done are skipped, and one that fails (say its
+derivative is missing) is reported and retried next time without stopping the rest. It needs
+the same `STORAGE_DRIVER`/credentials as the app, and downloads every derivative, so run it
+from a machine with a decent connection.
+
+New uploads — the admin upload and `pnpm ingest` — create the renditions automatically, and
+deleting a photograph removes them.
 
 ## Storage drivers
 

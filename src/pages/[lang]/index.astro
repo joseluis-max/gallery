@@ -10,7 +10,7 @@ import {
 import { createStorage, getDbConfig } from '../../lib/config';
 import { getDb } from '../../lib/db';
 import { getDictionary, type Locale } from '../../lib/i18n';
-import { getFeaturedPhotos, getPhotoImageUrls } from '../../lib/photos';
+import { getFeaturedPhotos, getPhotoImageUrls, getPhotoSrcset } from '../../lib/photos';
 
 const lang = Astro.params.lang as Locale;
 const t = getDictionary(lang);
@@ -49,6 +49,7 @@ const items: GridItem[] = featured.map((photo) => {
     lqip: photo.lqip,
     webpUrl: urls.webp,
     jpegUrl: urls.jpeg,
+    srcset: getPhotoSrcset(photo, storage),
     photoId: photo._id.toString(),
   };
 });

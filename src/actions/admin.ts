@@ -12,7 +12,7 @@ import { fulfilOrder } from '../lib/fulfilment';
 import { processOriginal } from '../lib/images';
 import { buildTransferRejectedEmail } from '../lib/orderEmail';
 import { getOrderById } from '../lib/orders';
-import type { PhotoDoc } from '../lib/photos';
+import { putPhotoVariants, publicObjectKeys, type PhotoDoc } from '../lib/photos';
 import { serializeForAction } from '../lib/serialize';
 import { uniqueSlug } from '../lib/slug';
 import type { StorageAdapter } from '../lib/storage';
@@ -113,6 +113,7 @@ async function processUploadJob(db: Db, storage: StorageAdapter, job: UploadJobD
       storage.putObject({ bucket: 'public', key: publicWebpKey, body: processed.derivativeWebp, contentType: 'image/webp' }),
       storage.putObject({ bucket: 'public', key: publicJpegKey, body: processed.derivativeJpeg, contentType: 'image/jpeg' }),
     ]);
+    const variants = await putPhotoVariants(storage, publicWebpKey, processed.variants);
 
     const now = new Date();
     const photoDoc: Omit<PhotoDoc, '_id'> = {
@@ -123,7 +124,7 @@ async function processUploadJob(db: Db, storage: StorageAdapter, job: UploadJobD
       width: processed.width,
       height: processed.height,
       aspectRatio: processed.aspectRatio,
-      storage: { originalKey: job.originalKey, publicKey: publicWebpKey },
+      storage: { originalKey: job.originalKey, publicKey: publicWebpKey, variants },
       lqip: processed.lqip,
       tags: [],
       competitionId: job.competitionId ?? null,
@@ -435,8 +436,7 @@ export const admin = {
       const storage = createStorage();
       await Promise.allSettled([
         storage.deleteObject({ bucket: 'originals', key: photo.storage.originalKey }),
-        storage.deleteObject({ bucket: 'public', key: photo.storage.publicKey }),
-        storage.deleteObject({ bucket: 'public', key: photo.storage.publicKey.replace(/\.webp$/i, '.jpg') }),
+        ...publicObjectKeys(photo).map((key) => storage.deleteObject({ bucket: 'public', key })),
       ]);
 
       await db.collection('photos').deleteOne({ _id: photoId });

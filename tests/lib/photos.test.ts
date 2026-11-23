@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { getPhotoImageUrls } from '../../src/lib/photos.ts';
-import { LocalFsStorageAdapter } from '../../src/lib/storage.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { getPhotoImageUrls, getPhotoSrcset, publicObjectKeys, putPhotoVariants, variantKey } from '../../src/lib/photos.ts';
+import { LocalFsStorageAdapter, type StorageAdapter } from '../../src/lib/storage.ts';
 
 describe('getPhotoImageUrls', () => {
   const storage = new LocalFsStorageAdapter('/tmp/unused');
@@ -19,5 +19,99 @@ describe('getPhotoImageUrls', () => {
   it('only replaces a trailing .webp, not one appearing mid-slug', () => {
     const urls = getPhotoImageUrls({ storage: { originalKey: 'x.jpg', publicKey: 'webp-launch-day.webp' } }, storage);
     expect(urls.jpeg).toBe('/local-public/webp-launch-day.jpg');
+  });
+});
+
+describe('variantKey', () => {
+  it('puts the rendition under variants/ with the real pixel width in the name', () => {
+    expect(variantKey('sea-lions-dock.webp', 640)).toBe('variants/sea-lions-dock-640w.webp');
+    expect(variantKey('photo.WEBP', 1280)).toBe('variants/photo-1280w.webp');
+  });
+
+  it('can never collide with another photograph\'s own key', () => {
+    // A photograph slugged `dsc1-640w` has the key `dsc1-640w.webp`. The rendition of `dsc1`
+    // lives under variants/, and slugs are [a-z0-9-] so no photograph key can contain a `/`.
+    expect(variantKey('dsc1.webp', 640)).not.toBe('dsc1-640w.webp');
+    expect(variantKey('dsc1.webp', 640).includes('/')).toBe(true);
+  });
+});
+
+describe('getPhotoSrcset', () => {
+  const storage = new LocalFsStorageAdapter('/tmp/unused');
+  const photo = (variants?: number[], width = 2000) => ({
+    width,
+    storage: { originalKey: 'x.jpg', publicKey: 'dsc7328-2.webp', variants },
+  });
+
+  it('lists the renditions smallest first, then the full derivative at its own width', () => {
+    expect(getPhotoSrcset(photo([1280, 640]), storage)).toBe(
+      '/local-public/variants/dsc7328-2-640w.webp 640w, ' +
+        '/local-public/variants/dsc7328-2-1280w.webp 1280w, ' +
+        '/local-public/dsc7328-2.webp 2000w',
+    );
+  });
+
+  it('uses the derivative\'s real width for a portrait photograph', () => {
+    const srcset = getPhotoSrcset(photo([427, 853], 1333), storage)!;
+    expect(srcset.endsWith('/local-public/dsc7328-2.webp 1333w')).toBe(true);
+  });
+
+  it('returns undefined for a photograph with no renditions, so callers fall back to today\'s markup', () => {
+    expect(getPhotoSrcset(photo(undefined), storage)).toBeUndefined();
+    expect(getPhotoSrcset(photo([]), storage)).toBeUndefined();
+  });
+
+  it('ignores widths that are not smaller than the derivative, duplicates, and junk', () => {
+    expect(getPhotoSrcset(photo([2000, 2400, 0, -5, Number.NaN]), storage)).toBeUndefined();
+    // One 640w candidate plus the full derivative — counted as candidates, since each URL
+    // also contains "640w" in its key.
+    const candidates = getPhotoSrcset(photo([640, 640]), storage)!.split(', ');
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0].endsWith(' 640w')).toBe(true);
+  });
+});
+
+describe('publicObjectKeys', () => {
+  it('names the derivative, its JPEG twin and every rendition — what a delete must remove', () => {
+    expect(
+      publicObjectKeys({ storage: { originalKey: 'o.jpg', publicKey: 'a.webp', variants: [640, 1280] } }),
+    ).toEqual(['a.webp', 'a.jpg', 'variants/a-640w.webp', 'variants/a-1280w.webp']);
+  });
+
+  it('still names the two original keys for a photograph with no renditions', () => {
+    expect(publicObjectKeys({ storage: { originalKey: 'o.jpg', publicKey: 'a.webp' } })).toEqual(['a.webp', 'a.jpg']);
+  });
+});
+
+describe('putPhotoVariants', () => {
+  it('writes each rendition under its key and returns the widths for storage.variants', async () => {
+    const putObject = vi.fn().mockResolvedValue(undefined);
+    const stub = { putObject } as unknown as StorageAdapter;
+    const bytes = Buffer.from('webp');
+
+    const widths = await putPhotoVariants(stub, 'a.webp', [
+      { width: 640, webp: bytes },
+      { width: 1280, webp: bytes },
+    ]);
+
+    expect(widths).toEqual([640, 1280]);
+    expect(putObject).toHaveBeenCalledWith({
+      bucket: 'public',
+      key: 'variants/a-640w.webp',
+      body: bytes,
+      contentType: 'image/webp',
+    });
+    expect(putObject).toHaveBeenCalledWith({
+      bucket: 'public',
+      key: 'variants/a-1280w.webp',
+      body: bytes,
+      contentType: 'image/webp',
+    });
+  });
+
+  it('writes nothing and returns no widths when there are no renditions', async () => {
+    const putObject = vi.fn();
+    expect(await putPhotoVariants({ putObject } as unknown as StorageAdapter, 'a.webp', [])).toEqual([]);
+    expect(putObject).not.toHaveBeenCalled();
   });
 });

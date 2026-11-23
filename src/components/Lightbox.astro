@@ -6,11 +6,23 @@ interface Props {
   title: string;
   webpUrl: string;
   jpegUrl: string;
+  /** Smaller WebP renditions (see `getPhotoSrcset`) for the hero. Absent until the photograph
+   *  has been backfilled, in which case the hero uses the full `webpUrl` as it always did. */
+  srcset?: string;
   aspectRatio: number;
   lqip: string;
 }
 
-const { slug, title, webpUrl, jpegUrl, aspectRatio, lqip } = Astro.props;
+const { slug, title, webpUrl, jpegUrl, srcset, aspectRatio, lqip } = Astro.props;
+
+/*
+ * The hero is drawn in the left column of the detail page's two-column layout, capped by
+ * the page's `max-w-7xl` container: ~675px from 1280px wide up, a fraction of the viewport
+ * below that, and the full width (less padding) on a phone. Pixel breakpoints rather than
+ * `calc()`/`clamp()` for the reason lib/mosaic.ts gives — a rejected `sizes` value falls
+ * back to 100vw and silently selects the largest file.
+ */
+const HERO_SIZES = '(min-width: 1280px) 675px, (min-width: 768px) 54vw, 100vw';
 ---
 
 {/*
@@ -29,7 +41,7 @@ const { slug, title, webpUrl, jpegUrl, aspectRatio, lqip } = Astro.props;
 >
   <img src={lqip} alt="" aria-hidden="true" class="absolute inset-0 h-full w-full scale-105 object-cover blur-md" />
   <picture>
-    <source srcset={webpUrl} type="image/webp" />
+    <source srcset={srcset ?? webpUrl} sizes={srcset ? HERO_SIZES : undefined} type="image/webp" />
     {/*
       `transition:name` must stay exactly `photo-${slug}` — TileTransition.astro applies the
       same string (`photo-<slug>`) to the clicked grid tile, and the pair is what morphs
@@ -42,6 +54,7 @@ const { slug, title, webpUrl, jpegUrl, aspectRatio, lqip } = Astro.props;
       alt={title}
       loading="eager"
       decoding="async"
+      fetchpriority="high"
       transition:name={`photo-${slug}`}
       class="relative h-full w-full object-contain"
     />
@@ -60,10 +73,20 @@ const { slug, title, webpUrl, jpegUrl, aspectRatio, lqip } = Astro.props;
     &times;
   </button>
   <div class="relative">
-    <picture class="block">
-      <source srcset={webpUrl} type="image/webp" />
-      <img src={jpegUrl} alt={title} class="block max-h-[90vh] max-w-[92vw] object-contain" />
-    </picture>
+    {/*
+      A bare <img> with NO `src`, and no <picture>/<source>, on purpose. A <source> inside a
+      <picture> is fetched as soon as the page loads — even inside a display:none overlay —
+      and overrides any `src` set later, so the 2000px file would download on every page
+      view and "show the hero first, sharpen after" could never work. The open handler
+      below fills `src` in: first the hero's already-decoded file, then the full one.
+    */}
+    <img
+      data-lightbox-image
+      data-full-webp={webpUrl}
+      data-full-jpeg={jpegUrl}
+      alt={title}
+      class="block max-h-[90vh] max-w-[92vw] object-contain"
+    />
     <PhotoWatermark scale="hero" />
   </div>
 </div>
@@ -85,7 +108,32 @@ const { slug, title, webpUrl, jpegUrl, aspectRatio, lqip } = Astro.props;
     const closeBtn = document.querySelector<HTMLButtonElement>('[data-lightbox-close]');
     if (!trigger || !overlay || !closeBtn) return;
 
+    const hero = trigger.querySelector<HTMLImageElement>('picture img');
+    const overlayImage = overlay.querySelector<HTMLImageElement>('[data-lightbox-image]');
+
+    // Shows the hero's file immediately — it's already downloaded and decoded, so the
+    // overlay opens with no blank frame — then swaps in the full-size derivative once it has
+    // loaded. Done once per page: reopening keeps whichever is already there.
+    const loadImage = () => {
+      if (!overlayImage || overlayImage.getAttribute('src')) return;
+
+      const shown = hero?.currentSrc || hero?.src || '';
+      const isJpeg = /\.jpe?g(\?|$)/i.test(shown);
+      const full = (isJpeg ? overlayImage.dataset.fullJpeg : overlayImage.dataset.fullWebp) ?? '';
+
+      overlayImage.src = shown || full;
+      if (!full || full === shown) return;
+
+      const probe = new Image();
+      probe.onload = () => {
+        overlayImage.src = full;
+      };
+      // If the full file fails, the hero's copy simply stays on screen.
+      probe.src = full;
+    };
+
     const open = () => {
+      loadImage();
       overlay.classList.remove('hidden');
       overlay.classList.add('flex');
       document.body.style.overflow = 'hidden';
