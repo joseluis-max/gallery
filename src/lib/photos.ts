@@ -54,9 +54,14 @@ export interface PhotoImageUrls {
   jpeg: string;
 }
 
+/** The part of a photograph that the public-image helpers read. Deliberately narrower than
+ *  `PhotoDoc` so a projected document (see `getGridPhotos`, which leaves `originalKey`
+ *  behind) can use them without a cast. */
+type PhotoWithPublicKey = { storage: { publicKey: string; originalKey?: string } };
+
 /** The public derivative's JPEG fallback shares the WebP key's basename — ingest.ts
  *  always writes both to the same slug. */
-export function getPhotoImageUrls(photo: Pick<PhotoDoc, 'storage'>, storage: StorageAdapter): PhotoImageUrls {
+export function getPhotoImageUrls(photo: PhotoWithPublicKey, storage: StorageAdapter): PhotoImageUrls {
   const webpKey = photo.storage.publicKey;
   const jpegKey = webpKey.replace(/\.webp$/i, '.jpg');
   return { webp: storage.publicUrl(webpKey), jpeg: storage.publicUrl(jpegKey) };
@@ -119,7 +124,7 @@ export function publicObjectKeys(photo: Pick<PhotoDoc, 'storage'>): string[] {
  * picks the largest file for every tile.
  */
 export function getPhotoSrcset(
-  photo: Pick<PhotoDoc, 'storage' | 'width'>,
+  photo: { width: number; storage: { publicKey: string; variants?: number[]; originalKey?: string } },
   storage: StorageAdapter,
 ): string | undefined {
   const widths = [...new Set(photo.storage.variants ?? [])]
@@ -132,11 +137,14 @@ export function getPhotoSrcset(
   return candidates.join(', ');
 }
 
+/** The order every listing uses — hand-set `order` first, then newest. */
+const PUBLISHED_SORT = { order: 1, createdAt: -1 } as const;
+
 export async function getFeaturedPhotos(db: Db, limit = 6): Promise<PhotoDoc[]> {
   return db
     .collection<PhotoDoc>('photos')
     .find({ status: 'published', featured: true })
-    .sort({ order: 1, createdAt: -1 })
+    .sort(PUBLISHED_SORT)
     .limit(limit)
     .toArray();
 }
@@ -148,19 +156,50 @@ export interface PublishedPhotosFilter {
   tag?: string;
 }
 
-export async function getPublishedPhotos(db: Db, filter: PublishedPhotosFilter = {}): Promise<PhotoDoc[]> {
+function publishedQuery(filter: PublishedPhotosFilter): Record<string, unknown> {
   const query: Record<string, unknown> = { status: 'published' };
   // `'competitionId' in filter`, NOT `if (filter.competitionId)` — null is a real value
   // here and truthiness would silently drop the portfolio query, returning every photo.
   if ('competitionId' in filter) query.competitionId = filter.competitionId;
   if (filter.tag) query.tags = filter.tag;
-  return db.collection<PhotoDoc>('photos').find(query).sort({ order: 1, createdAt: -1 }).toArray();
+  return query;
 }
 
-/** Published photographs not tied to any competition — José's landscape and wildlife work. */
-export async function getPortfolioPhotos(db: Db, filter: { tag?: string } = {}): Promise<PhotoDoc[]> {
-  return getPublishedPhotos(db, { competitionId: null, ...filter });
+export async function getPublishedPhotos(db: Db, filter: PublishedPhotosFilter = {}): Promise<PhotoDoc[]> {
+  return db.collection<PhotoDoc>('photos').find(publishedQuery(filter)).sort(PUBLISHED_SORT).toArray();
 }
+
+/** What a tile in a photograph grid reads, and nothing else. */
+export type GridPhoto = Pick<PhotoDoc, '_id' | 'slug' | 'title' | 'aspectRatio' | 'lqip' | 'width'> & {
+  storage: Pick<PhotoDoc['storage'], 'publicKey' | 'variants'>;
+};
+
+const GRID_PROJECTION = {
+  slug: 1,
+  title: 1,
+  aspectRatio: 1,
+  lqip: 1,
+  width: 1,
+  'storage.publicKey': 1,
+  'storage.variants': 1,
+} as const;
+
+/**
+ * The same photographs, in the same order, as `getPublishedPhotos` — but only the fields a
+ * grid tile renders. The gallery lists every published photograph in one document, so
+ * leaving behind the description, capture metadata, tags and the private `originalKey`
+ * means the database ships (and the driver decodes) a fraction of what the full documents
+ * weigh, on a page that is already the slowest on the site.
+ */
+export async function getGridPhotos(db: Db, filter: PublishedPhotosFilter = {}): Promise<GridPhoto[]> {
+  return db
+    .collection<PhotoDoc>('photos')
+    .find(publishedQuery(filter))
+    .project<GridPhoto>(GRID_PROJECTION)
+    .sort(PUBLISHED_SORT)
+    .toArray();
+}
+
 
 export async function getPhotoBySlug(db: Db, slug: string): Promise<PhotoDoc | null> {
   return db.collection<PhotoDoc>('photos').findOne({ slug, status: 'published' });

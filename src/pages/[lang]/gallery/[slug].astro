@@ -16,7 +16,18 @@ const slug = Astro.params.slug as string;
 const t = getDictionary(lang);
 
 const db = await getDb(getDbConfig());
-const photo = await getPhotoBySlug(db, slug);
+
+// Two stages instead of six queries in a row. Each query is a network round trip to Mongo,
+// and this page used to await them one after another — which, with the layout's own queries
+// after that, is why even this small page took ~0.7s to start responding.
+//
+// Stage 1: the photograph and who is looking at it don't depend on each other (reading the
+// session is itself a trip to the session store), so they run together. `Promise.all`
+// rather than two bare awaits, so a rejection from one can't leave the other unhandled.
+const viewerPromise: Promise<Awaited<ReturnType<typeof findActiveUserById>>> =
+  Astro.session?.get('user').then((sessionUser) => (sessionUser ? findActiveUserById(db, sessionUser.id) : null)) ??
+  Promise.resolve(null);
+const [photo, viewer] = await Promise.all([getPhotoBySlug(db, slug), viewerPromise]);
 
 if (!photo) {
   Astro.response.status = 404;
@@ -38,25 +49,26 @@ let ownedOrderId: string | undefined;
 let alreadyClaimed = false;
 
 if (photo) {
-  const sessionUser = await Astro.session?.get('user');
-  if (sessionUser) {
-    const viewer = await findActiveUserById(db, sessionUser.id);
-    if (viewer) {
-      freeDownloadsRemaining = viewer.freeDownloadsRemaining;
-      // Anything this account already owns — bought or claimed — offers a fresh download
-      // instead of selling the same file twice.
-      const owned = await db
-        .collection<OrderDoc>('orders')
-        .findOne({ userId: viewer._id, status: 'paid', 'items.photoId': photo._id }, { sort: { createdAt: -1 } });
-      if (owned) {
-        ownedOrderId = owned._id.toString();
-        alreadyClaimed = owned.kind === 'free-claim';
-      }
-    }
-  }
+  // Stage 2: all three need the photograph (or the viewer), and none needs another.
+  const [owned, competitionDoc, settingsDoc] = await Promise.all([
+    // Anything this account already owns — bought or claimed — offers a fresh download
+    // instead of selling the same file twice.
+    viewer
+      ? db
+          .collection<OrderDoc>('orders')
+          .findOne({ userId: viewer._id, status: 'paid', 'items.photoId': photo._id }, { sort: { createdAt: -1 } })
+      : null,
+    photo.competitionId ? getCompetitionById(db, photo.competitionId) : null,
+    getSettings(db),
+  ]);
 
-  if (photo.competitionId) competition = await getCompetitionById(db, photo.competitionId);
-  settings = await getSettings(db);
+  if (viewer) freeDownloadsRemaining = viewer.freeDownloadsRemaining;
+  if (owned) {
+    ownedOrderId = owned._id.toString();
+    alreadyClaimed = owned.kind === 'free-claim';
+  }
+  competition = competitionDoc;
+  settings = settingsDoc;
   const storage = createStorage();
   urls = getPhotoImageUrls(photo, storage);
   srcset = getPhotoSrcset(photo, storage);

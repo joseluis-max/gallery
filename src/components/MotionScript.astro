@@ -12,6 +12,9 @@
  *    live <html> on each navigation).
  *
  * 2. The observer, bundled and deferred. Nothing below the fold needs it during paint.
+ *    It also decides when *not* to animate: coming back to a page (browser back/forward,
+ *    or leaving a photograph's page) shows the tiles already in place instead of replaying
+ *    the cascade the reader watched a moment ago.
  *
  * Lives in BaseLayout so any public page can write `data-reveal` on an element and get the
  * behaviour — the observer used to be MosaicGrid's, which meant only photo tiles could
@@ -35,6 +38,47 @@
   const STAGGER_MS = 60;
   /** Cap on the stagger: past this the cascade stops being a flourish and becomes a wait. */
   const MAX_STEPS = 8;
+
+  /** `/<lang>/gallery/<slug>` — a photograph's own page, as opposed to the gallery index. */
+  const DETAIL_PATH = /^\/(?:es|en)\/gallery\/[^/]+\/?$/;
+
+  /*
+   * Returning to a page should not replay its entrance. The cascade is an introduction; the
+   * second time through it is the page re-loading itself in front of someone who already
+   * knows what it looks like — and on the gallery, with hundreds of tiles, that is most of a
+   * second of staring at an empty grid after the reader asked to go *back*.
+   *
+   * Two things count as returning: the browser's own back/forward ("traverse"), and any
+   * navigation that leaves a photograph's page — which includes the "back to gallery" link,
+   * a plain forward navigation that direction alone would never catch.
+   *
+   * The decision is made when the navigation starts (where `from` is known) and acted on at
+   * `astro:after-swap`, i.e. before the new page's first frame, so the tiles are visible in
+   * the very snapshot the view transition morphs into. Doing it later, at page-load, would
+   * morph the photograph into a tile that is still invisible.
+   */
+  let returning = false;
+
+  document.addEventListener('astro:before-preparation', (event) => {
+    // Assigned on every navigation, so one that never reaches its swap cannot leak into
+    // the next.
+    returning = event.navigationType === 'traverse' || DETAIL_PATH.test(event.from.pathname);
+  });
+
+  document.addEventListener('astro:after-swap', () => {
+    if (!returning) return;
+    returning = false;
+
+    // Every transition off for the two frames it takes the new page to paint, so tiles that
+    // already carry `is-visible` on their first style pass have nothing to animate from.
+    const root = document.documentElement;
+    root.setAttribute('data-reveal-instant', '');
+    for (const el of document.querySelectorAll<HTMLElement>('[data-reveal]:not([data-reveal-bound])')) {
+      el.dataset.revealBound = 'true';
+      el.classList.add('is-visible');
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-reveal-instant')));
+  });
 
   document.addEventListener('astro:page-load', () => {
     const targets = document.querySelectorAll<HTMLElement>('[data-reveal]:not([data-reveal-bound])');

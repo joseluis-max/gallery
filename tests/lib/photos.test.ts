@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getPhotoImageUrls, getPhotoSrcset, publicObjectKeys, putPhotoVariants, variantKey } from '../../src/lib/photos.ts';
+import type { Db } from 'mongodb';
+import {
+  getGridPhotos,
+  getPhotoImageUrls,
+  getPhotoSrcset,
+  getPublishedPhotos,
+  publicObjectKeys,
+  putPhotoVariants,
+  variantKey,
+} from '../../src/lib/photos.ts';
 import { LocalFsStorageAdapter, type StorageAdapter } from '../../src/lib/storage.ts';
 
 describe('getPhotoImageUrls', () => {
@@ -113,5 +122,72 @@ describe('putPhotoVariants', () => {
     const putObject = vi.fn();
     expect(await putPhotoVariants({ putObject } as unknown as StorageAdapter, 'a.webp', [])).toEqual([]);
     expect(putObject).not.toHaveBeenCalled();
+  });
+});
+
+/** A just-enough `Db` that records how the photos collection was queried. */
+function mockPhotosDb(rows: unknown[] = []) {
+  const calls: { query?: unknown; projection?: unknown; sort?: unknown } = {};
+  const cursor = {
+    project(projection: unknown) {
+      calls.projection = projection;
+      return cursor;
+    },
+    sort(sort: unknown) {
+      calls.sort = sort;
+      return cursor;
+    },
+    toArray: async () => rows,
+  };
+  const db = {
+    collection: () => ({
+      find(query: unknown) {
+        calls.query = query;
+        return cursor;
+      },
+    }),
+  } as unknown as Db;
+  return { db, calls };
+}
+
+describe('getGridPhotos', () => {
+  it('asks for exactly what a tile renders, and never the private original key', async () => {
+    const { db, calls } = mockPhotosDb();
+    await getGridPhotos(db);
+
+    expect(calls.projection).toEqual({
+      slug: 1,
+      title: 1,
+      aspectRatio: 1,
+      lqip: 1,
+      width: 1,
+      'storage.publicKey': 1,
+      'storage.variants': 1,
+    });
+    expect(JSON.stringify(calls.projection)).not.toContain('originalKey');
+  });
+
+  it('selects and orders exactly like the full-document listing', async () => {
+    const grid = mockPhotosDb();
+    const full = mockPhotosDb();
+    const filter = { competitionId: null, tag: 'wildlife' };
+
+    await getGridPhotos(grid.db, filter);
+    await getPublishedPhotos(full.db, filter);
+
+    expect(grid.calls.query).toEqual({ status: 'published', competitionId: null, tags: 'wildlife' });
+    expect(grid.calls.query).toEqual(full.calls.query);
+    expect(grid.calls.sort).toEqual(full.calls.sort);
+  });
+
+  it('treats a null competition as a real filter (portfolio), not as "no filter"', async () => {
+    const withNull = mockPhotosDb();
+    const without = mockPhotosDb();
+
+    await getGridPhotos(withNull.db, { competitionId: null });
+    await getGridPhotos(without.db);
+
+    expect(withNull.calls.query).toEqual({ status: 'published', competitionId: null });
+    expect(without.calls.query).toEqual({ status: 'published' });
   });
 });

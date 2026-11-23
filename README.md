@@ -325,6 +325,20 @@ from a machine with a decent connection.
 New uploads — the admin upload and `pnpm ingest` — create the renditions automatically, and
 deleting a photograph removes them.
 
+### Browser caching of public images
+
+Every object written to the public prefix now carries `Cache-Control: public, max-age=86400`
+(one day; GCS otherwise serves one hour). It is deliberately not `immutable`: re-ingesting a
+photograph rewrites its files under the same key, and a day is the longest a returning
+visitor can keep seeing the old one. The renditions the backfill writes get it automatically.
+
+Objects that **already exist** keep the one-hour header until their metadata is updated.
+That is optional and safe to run at any time:
+
+```bash
+gsutil -m setmeta -h "Cache-Control:public, max-age=86400" "gs://valdiviezo-gallery/public/**"
+```
+
 ## Storage drivers
 
 Where the image bytes live is one environment variable. Both drivers implement the same

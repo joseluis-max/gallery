@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GcsStorageAdapter } from '../../src/lib/storage.ts';
+import { GcsStorageAdapter, PUBLIC_CACHE_CONTROL } from '../../src/lib/storage.ts';
 
 /**
  * The public/private split in a single bucket rests entirely on which objects get a
@@ -57,5 +57,26 @@ describe('GcsStorageAdapter.putObject ACL handling', () => {
     expect(url).not.toContain('/public/');
     // A presigned PUT must not carry the public ACL — the browser uploads originals.
     expect(url).not.toContain('x-amz-acl');
+  });
+});
+
+describe('GcsStorageAdapter.putObject caching', () => {
+  it('lets browsers keep a public derivative for a day', async () => {
+    const adapter = makeAdapter();
+    const send = captureSend(adapter);
+
+    await adapter.putObject({ bucket: 'public', key: 'variants/a-640w.webp', body: Buffer.from('x'), contentType: 'image/webp' });
+
+    expect(send.mock.calls[0][0].input.CacheControl).toBe(PUBLIC_CACHE_CONTROL);
+    expect(PUBLIC_CACHE_CONTROL).toBe('public, max-age=86400');
+  });
+
+  it('does not stamp public caching on an original', async () => {
+    const adapter = makeAdapter();
+    const send = captureSend(adapter);
+
+    await adapter.putObject({ bucket: 'originals', key: 'uploads/x.jpg', body: Buffer.from('x'), contentType: 'image/jpeg' });
+
+    expect(send.mock.calls[0][0].input.CacheControl).toBeUndefined();
   });
 });

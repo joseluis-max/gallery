@@ -5,6 +5,7 @@ import { compressHtmlResponse } from './lib/compress';
 import { getDbConfig, getPublicSiteUrl } from './lib/config';
 import { isForbiddenCrossOriginRequest } from './lib/csrf';
 import { getDb } from './lib/db';
+import { loadNavCompetitions } from './lib/navCompetitions';
 import { findActiveUserById, isAdmin } from './lib/users';
 
 /** PUBLIC_SITE_URL is inlined at build time and cannot move while the process is alive, so
@@ -124,6 +125,16 @@ async function handleRequest(context: APIContext, next: MiddlewareNext): Promise
   // once, rather than repeated at the top of every `[lang]/*.astro` page.
   if ('lang' in context.params && !isLocale(context.params.lang)) {
     return new Response('Not found', { status: 404 });
+  }
+
+  // Start the header's competitions query now, before the page renders. Astro runs a page's
+  // frontmatter to completion before its layout's even begins, so left to BaseLayout this
+  // query would queue behind every one of the page's own — one more full round trip to
+  // Mongo on each navigation. Only for public page GETs (the `[lang]` routes): the cart
+  // toggles, `/_actions/*`, API routes and image requests all pass through here too and
+  // must not each pay a query for a header they never render.
+  if (request.method === 'GET' && 'lang' in context.params) {
+    context.locals.navCompetitions = loadNavCompetitions();
   }
 
   // `i18nMiddleware`'s declared type permits returning `void` (the generic

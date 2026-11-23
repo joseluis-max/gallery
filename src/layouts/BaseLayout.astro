@@ -5,10 +5,8 @@ import ThemeScript from '../components/ThemeScript.astro';
 import MotionScript from '../components/MotionScript.astro';
 import TileTransition from '../components/TileTransition.astro';
 import WatermarkStyles from '../components/WatermarkStyles.astro';
-import { listPublishedCompetitions } from '../lib/competitions';
-import { getDbConfig } from '../lib/config';
-import { getDb } from '../lib/db';
 import { getDictionary } from '../lib/i18n';
+import { loadNavCompetitions } from '../lib/navCompetitions';
 import '../styles/global.css';
 
 interface Props {
@@ -24,21 +22,23 @@ const { title, description, lang, ogImage } = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url.origin).toString();
 
 const t = getDictionary(lang);
+
+// The dropdown's competitions are started first so the query runs *while* the session is
+// read below, instead of after it. On public pages the middleware has already started it
+// (before the page's own queries); the fallback covers everything else, 404.astro included.
+// It never rejects — a database blip degrades the dropdown to a plain link rather than
+// 500ing the error page that would have to report the problem.
+const navCompetitionsPromise = Astro.locals.navCompetitions ?? loadNavCompetitions();
+
 // The header link is the only difference an anonymous visitor sees: "Sign in" points at
 // the same /account route, which redirects them to the sign-in form.
+// Sequential, not Promise.all: the session loads lazily on first read, and two concurrent
+// first reads can each trigger the load. The second read here is served from memory.
 const sessionUser = await Astro.session?.get('user');
 
 const cartCount = ((await Astro.session?.get('cart')) ?? []).length;
 
-// This runs on EVERY page, 404.astro included. A database blip must degrade the dropdown
-// to a plain link rather than 500 the error page that would have to report the problem.
-let navCompetitions: { slug: string; name: { es: string; en: string } }[] = [];
-try {
-  const db = await getDb(getDbConfig());
-  navCompetitions = await listPublishedCompetitions(db, 8);
-} catch {
-  navCompetitions = [];
-}
+const navCompetitions = await navCompetitionsPromise;
 
 const LOCALES = ['es', 'en'] as const;
 

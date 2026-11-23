@@ -90,6 +90,10 @@ export interface S3CompatibleConfig {
   region?: string;
 }
 
+/** What public derivatives are served with. Exported so the test and the README's one-off
+ *  `gsutil setmeta` for objects that already exist quote the same value. */
+export const PUBLIC_CACHE_CONTROL = 'public, max-age=86400';
+
 /**
  * The S3 XML API, which Google Cloud Storage speaks alongside its native one. Kept as a
  * generic adapter rather than folded into `GcsStorageAdapter` so a second S3-compatible
@@ -138,6 +142,12 @@ export class S3CompatibleStorageAdapter implements StorageAdapter {
         // Guarded on `bucket === 'public'`, not on the caller passing the right thing:
         // an original can never pick up the public ACL, whatever the call site does.
         ...(bucket === 'public' && this.cfg.publicObjectAcl ? { ACL: this.cfg.publicObjectAcl } : {}),
+        // Public derivatives only. Left unset, GCS serves public objects with a one-hour
+        // max-age, so a returning visitor re-validated every tile of a several-hundred-tile
+        // grid within the hour. A day is long enough to matter and short enough that an
+        // image re-ingested in place under the same key (which is how a fix is published)
+        // is not stale for long — hence not `immutable`.
+        ...(bucket === 'public' ? { CacheControl: PUBLIC_CACHE_CONTROL } : {}),
       }),
     );
   }

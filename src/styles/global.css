@@ -567,6 +567,15 @@ select:focus-visible,
   transform: none;
 }
 
+/* Set by MotionScript for the moment a page the reader is returning to is swapped in: its
+   reveal targets are shown in their final state at once, with nothing animating toward it.
+   `!important` because the rules above are attribute+class selectors of higher specificity
+   than anything that could reasonably sit here. */
+[data-reveal-instant] [data-reveal],
+[data-reveal-instant] [data-reveal] * {
+  transition: none !important;
+}
+
 /*
  * The lead tile of an exhibition wall drifts, the way a projected slide never sits
  * perfectly still. Exactly one element on the page carries it — a continuously composited
