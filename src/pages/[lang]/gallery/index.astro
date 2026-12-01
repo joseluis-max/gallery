@@ -4,7 +4,7 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { createStorage, getDbConfig } from '../../../lib/config';
 import { getDb } from '../../../lib/db';
 import { getDictionary, type Locale } from '../../../lib/i18n';
-import { getAllTags, getPhotoImageUrls, getPublishedPhotos } from '../../../lib/photos';
+import { getAllTags, getGridPhotos, getPhotoImageUrls, getPhotoSrcset } from '../../../lib/photos';
 
 const lang = Astro.params.lang as Locale;
 const t = getDictionary(lang);
@@ -13,7 +13,7 @@ const activeTag = Astro.url.searchParams.get('tag') ?? undefined;
 
 const db = await getDb(getDbConfig());
 const storage = createStorage();
-const [photos, tags] = await Promise.all([getPublishedPhotos(db, { tag: activeTag }), getAllTags(db)]);
+const [photos, tags] = await Promise.all([getGridPhotos(db, { tag: activeTag }), getAllTags(db)]);
 
 const cart = (await Astro.session?.get('cart')) ?? [];
 const cartLineByPhotoId = new Map(cart.map((item) => [item.photoId, item.lineId]));
@@ -29,6 +29,7 @@ const items: GridItem[] = photos.map((photo) => {
     lqip: photo.lqip,
     webpUrl: urls.webp,
     jpegUrl: urls.jpeg,
+    srcset: getPhotoSrcset(photo, storage),
     photoId,
     inCart: cartLineByPhotoId.has(photoId),
     lineId: cartLineByPhotoId.get(photoId),

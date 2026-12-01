@@ -8,6 +8,14 @@ interface CartItem {
 }
 
 declare namespace App {
+  interface Locals {
+    /** The header's competitions dropdown, started by the middleware before the page runs so
+     *  the query overlaps the page's own instead of waiting behind it (Astro finishes a
+     *  page's frontmatter before its layout's begins). Set for public page GETs only;
+     *  BaseLayout falls back to loading it itself when absent. Never rejects. */
+    navCompetitions?: Promise<import('./lib/navCompetitions').NavCompetition[]>;
+  }
+
   interface SessionData {
     cart?: CartItem[];
     /** The single source of truth for "who is signed in" — the admin panel and the

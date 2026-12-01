@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { processOriginal, type WatermarkConfig } from '../../src/lib/images.ts';
+import { buildVariants, processOriginal, type WatermarkConfig } from '../../src/lib/images.ts';
 
 const watermark: WatermarkConfig = {
   text: '© José Valdiviezo',
@@ -105,5 +105,79 @@ describe('processOriginal', () => {
     const untagged = await makeUprightJpeg(800, 600);
     const result2 = await processOriginal(untagged, watermark);
     expect(result2.exif.camera).toBeUndefined();
+  });
+});
+
+describe('buildVariants', () => {
+  it('builds 640 and 1280 renditions of a 2000px derivative, keeping the aspect ratio', async () => {
+    const derivative = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: '#996633' } })
+      .jpeg()
+      .toBuffer();
+    const variants = await buildVariants(derivative);
+
+    expect(variants.map((v) => v.width)).toEqual([640, 1280]);
+    for (const variant of variants) {
+      const meta = await sharp(variant.webp).metadata();
+      expect(meta.format).toBe('webp');
+      // The stated width is the real one — it doubles as the srcset descriptor.
+      expect(meta.width).toBe(variant.width);
+      expect(meta.width! / meta.height!).toBeCloseTo(2000 / 1500, 1);
+    }
+  });
+
+  it('measures a portrait photograph by its long edge, so its widths are the short side', async () => {
+    const derivative = await sharp({ create: { width: 1500, height: 2000, channels: 3, background: '#336699' } })
+      .jpeg()
+      .toBuffer();
+    const variants = await buildVariants(derivative);
+
+    expect(variants.map((v) => v.width)).toEqual([480, 960]);
+    expect((await sharp(variants[0].webp).metadata()).height).toBe(640);
+  });
+
+  it("never upscales: sizes at or above the derivative's own long edge are skipped", async () => {
+    const make = (w: number, h: number) =>
+      sharp({ create: { width: w, height: h, channels: 3, background: '#aaaaaa' } }).jpeg().toBuffer();
+
+    expect((await buildVariants(await make(1000, 800))).map((v) => v.width)).toEqual([640]);
+    expect(await buildVariants(await make(640, 480))).toEqual([]);
+    expect(await buildVariants(await make(500, 400))).toEqual([]);
+  });
+});
+
+describe('processOriginal variants', () => {
+  it('returns renditions of the finished derivative', async () => {
+    const result = await processOriginal(await makeUprightJpeg(4000, 3000), watermark);
+    expect(result.variants.map((v) => v.width)).toEqual([640, 1280]);
+  });
+
+  it('keeps the burned-in watermark, correctly scaled, in the smaller renditions', async () => {
+    // The renditions are decoded from the finished derivative precisely because sharp
+    // applies `composite` AFTER `resize`: extending the watermarking pipeline with a resize
+    // would lay the full-size mark over a small image at full-size coordinates, where it
+    // falls off the bottom of the frame. In a 1600x1000 derivative the mark sits near
+    // y = 919..970; in the 640-wide rendition (scale 0.4) that is y = 368..388.
+    const input = await makeUprightJpeg(1600, 1000);
+    const result = await processOriginal(input, watermark);
+    const small = result.variants.find((v) => v.width === 640)!;
+    const smallMeta = await sharp(small.webp).metadata();
+
+    const control = await sharp(input)
+      .resize({ width: smallMeta.width, height: smallMeta.height })
+      .webp({ quality: 80 })
+      .toBuffer();
+
+    const region = { left: 15, top: 360, width: 140, height: 36 };
+    const [withMark, withoutMark] = await Promise.all([
+      sharp(small.webp).extract(region).raw().toBuffer(),
+      sharp(control).extract(region).raw().toBuffer(),
+    ]);
+
+    expect(withMark.length).toBe(withoutMark.length);
+    let diffPixels = 0;
+    for (let i = 0; i < withMark.length; i++) {
+      if (Math.abs(withMark[i] - withoutMark[i]) > 10) diffPixels++;
+    }
+    expect(diffPixels).toBeGreaterThan(20);
   });
 });

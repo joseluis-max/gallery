@@ -1,22 +1,31 @@
 ---
-import { buildWatermarkTile } from '../lib/watermarkOverlay';
-import { defaultWatermarkConfig } from '../../watermark.config';
+import { buildWatermarkTile, WATERMARK_TILE_PX, type WatermarkScale } from '../lib/watermarkOverlay';
 
 interface Props {
   /** `tile` for mosaic thumbnails, `hero` for the detail image and the enlarged view.
    *  Only the repeat period changes — the mark keeps the same relative density either
    *  way, so a thumbnail doesn't end up carrying one giant letter. */
-  scale?: 'tile' | 'hero';
-  /** Defaults to the string burned into every derivative, so the two marks never disagree. */
+  scale?: WatermarkScale;
+  /** Defaults to the string burned into every derivative, so the two marks never disagree.
+   *  Passing this (or `opacity`) opts out of the shared default tile. */
   text?: string;
   opacity?: number;
 }
 
-const { scale = 'tile', text = defaultWatermarkConfig.text, opacity } = Astro.props;
+const { scale = 'tile', text, opacity } = Astro.props;
 
-const TILE_PX = { tile: 120, hero: 220 } as const;
-const size = TILE_PX[scale];
-const dataUri = buildWatermarkTile({ text, size, opacity });
+/*
+ * The default mark is NOT rendered per instance. Its image lives once per page, in the
+ * stylesheet WatermarkStyles.astro emits from BaseLayout, keyed on `data-scale` — the full
+ * gallery has 846 of these elements, and each used to repeat a ~1 KB data URI inline.
+ * A caller that customises the text or opacity gets its own tile as an inline style, which
+ * beats that rule.
+ */
+const custom = text !== undefined || opacity !== undefined;
+const size = WATERMARK_TILE_PX[scale];
+const customStyle = custom
+  ? `background-image: url("${buildWatermarkTile({ text: text ?? '', size, opacity })}"); background-size: ${size}px ${size}px;`
+  : undefined;
 ---
 
 {/*
@@ -29,12 +38,7 @@ const dataUri = buildWatermarkTile({ text, size, opacity });
   aria-hidden because the mark carries no information a screen reader needs: the same
   attribution is in the page's copy and the footer.
 */}
-<div
-  class="photo-watermark"
-  aria-hidden="true"
-  style={`--wm-tile: url("${dataUri}"); --wm-size: ${size}px;`}
->
-</div>
+<div class="photo-watermark" aria-hidden="true" data-scale={scale} style={customStyle}></div>
 
 <style>
   .photo-watermark {
@@ -43,8 +47,6 @@ const dataUri = buildWatermarkTile({ text, size, opacity });
     /* Below PhotoCard's cart toggle (z-10), above the photo and the stretched link. */
     z-index: 5;
     pointer-events: none;
-    background-image: var(--wm-tile);
     background-repeat: repeat;
-    background-size: var(--wm-size) var(--wm-size);
   }
 </style>

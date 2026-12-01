@@ -23,6 +23,12 @@ export interface Dictionary {
     trustInstant: string;
     trustMethods: string;
     trustOriginal: string;
+    /** What a visitor without an account sees where the photographs would be: the
+     *  galleries and competitions are for registered visitors only. */
+    gateTitle: string;
+    gateBody: string;
+    gateRegister: string;
+    gateSignIn: string;
   };
   gallery: {
     title: string;
@@ -47,6 +53,17 @@ export interface Dictionary {
   portfolio: { title: string; intro: string; empty: string };
   detail: {
     back: string;
+    /** Previous / next photograph within the same competition (or the portfolio). */
+    prev: string;
+    next: string;
+    /** Accessible name of the previous/next group. */
+    photoNav: string;
+    /** The enlarge control on the photograph. Contains a `{title}` placeholder. */
+    enlarge: string;
+    zoomIn: string;
+    zoomOut: string;
+    /** Back to the whole photograph fitted to the screen. */
+    zoomReset: string;
     specs: { camera: string; lens: string; iso: string; aperture: string; shutter: string; location: string };
     buyDigital: string;
     /** Contains a `{remaining}` placeholder. */
@@ -87,41 +104,18 @@ export interface Dictionary {
     trustLinks: string;
   };
   checkout: {
-    title: string;
-    orderSummary: string;
-    total: string;
-    /** Labels the payment column. A noun, deliberately distinct from `title`,
-     *  which heads the whole page — in Spanish both would otherwise read 'Pagar'. */
-    paymentSection: string;
-    loading: string;
-    /** Contains a `{time}` placeholder — mm:ss until the payment form expires. */
-    expiresIn: string;
-    expired: string;
-    startAgain: string;
-    emailLabel: string;
-    emailHint: string;
-    emailContinue: string;
     /** The three beats of buying, shown above the page so "how much longer" is answerable
      *  without guessing. */
     steps: { cart: string; payment: string; downloads: string };
-    contactSection: string;
-    /** Names the gateway on the panel that collects the card — the reassurance a buyer
-     *  looks for before typing one. */
-    securedBy: string;
+    orderSummary: string;
+    total: string;
     summaryEdit: string;
-    /** Contains `{days}` and `{uses}` placeholders. */
-    trustLinks: string;
-    trustResend: string;
-    errors: Record<'WIDGET_UNAVAILABLE' | 'INVALID_EMAIL' | 'UNKNOWN', string>;
   };
-  /** Direct bank transfer: the method chooser on the checkout page, the transfer page
-   *  itself, and the states the order page shows while a receipt is being reviewed. */
+  /** Direct bank transfer — the only way to pay: the checkout page itself, and the states the
+   *  order page shows while a receipt is being reviewed. */
   transfer: {
-    methodTitle: string;
-    methodCard: string;
-    methodCardHint: string;
+    /** The payment method's name, as shown on the cart. */
     methodTransfer: string;
-    methodTransferHint: string;
     title: string;
     /** Contains an `{amount}` placeholder — the exact figure to transfer. */
     intro: string;
@@ -146,7 +140,6 @@ export interface Dictionary {
     emailHint: string;
     submit: string;
     submitting: string;
-    payByCard: string;
     reviewNotice: string;
     inReviewTitle: string;
     inReview: string;
@@ -154,7 +147,6 @@ export interface Dictionary {
     /** Contains a `{reason}` placeholder — what the photographer wrote when refusing it. */
     rejected: string;
     tryAgain: string;
-    payByTransfer: string;
     errors: Record<
       | 'RECEIPT_REQUIRED'
       | 'RECEIPT_TOO_LARGE'
@@ -169,11 +161,8 @@ export interface Dictionary {
     >;
   };
   order: {
-    /** Shown when the gateway reported the payment as cancelled or declined. */
-    declined: string;
-    /** Shown when the payment could not be confirmed — a network failure, or a
-     *  confirmation that did not add up. Deliberately the same message for both. */
-    unconfirmed: string;
+    /** Shown on a pending order that has no receipt yet. */
+    awaitingReceipt: string;
     completePayment: string;
     /** Heading over the per-item download links shown on a paid order. */
     downloadsTitle: string;
@@ -192,13 +181,16 @@ export interface Dictionary {
       receiptUploaded: string;
       awaitingPayment: string;
       noReceiptYet: string;
+      paymentConfirmed: string;
       released: string;
       pendingRelease: string;
       rejected: string;
     };
     /** Labels the payment method on a paid order. */
     methodLabel: string;
-    methodCard: string;
+    /** Orders paid through Payphone, which is no longer offered — kept so those receipts
+     *  still say how they were paid. */
+    methodPayphone: string;
     methodTransfer: string;
   };
   /** Copy for the order-confirmation email. It lives in the dictionary rather than beside
@@ -284,7 +276,9 @@ export interface Dictionary {
     heroBody: string;
     freeOffer: string;
     freeOfferHint: string;
-    guestNote: string;
+    /** Shown above the sign-in / register form when the visitor was sent there from a page
+     *  that needs an account. */
+    gateNotice: string;
     /** Forgotten-password recovery. `forgotSent` is deliberately worded as "if an account
      *  exists" rather than "we sent it": the request action answers identically whether or
      *  not the address is registered, and the copy has to match, or the wording becomes the
@@ -343,9 +337,14 @@ export const es: Dictionary = {
     featuredTitle: 'Selección destacada',
     viewGallery: 'Ver todas las fotografías',
     recentCompetitions: 'Competencias recientes',
-    trustInstant: 'Descarga inmediata',
-    trustMethods: 'Tarjeta o transferencia',
+    trustInstant: 'Descarga al confirmar el pago',
+    trustMethods: 'Pago por transferencia bancaria',
     trustOriginal: 'Archivo original, sin marca de agua',
+    gateTitle: 'Las fotografías son para usuarios registrados',
+    gateBody:
+      'Crea una cuenta gratuita para ver la galería de cada competencia, comprar tus fotografías y llevarte 2 descargas gratis.',
+    gateRegister: 'Crear cuenta',
+    gateSignIn: 'Iniciar sesión',
   },
   gallery: {
     title: 'Galería',
@@ -372,6 +371,13 @@ export const es: Dictionary = {
   },
   detail: {
     back: 'Volver a la galería',
+    prev: 'Anterior',
+    next: 'Siguiente',
+    photoNav: 'Navegación entre fotografías',
+    enlarge: 'Ampliar: {title}',
+    zoomIn: 'Acercar',
+    zoomOut: 'Alejar',
+    zoomReset: 'Ajustar a la pantalla',
     specs: {
       camera: 'Cámara',
       lens: 'Lente',
@@ -410,39 +416,17 @@ export const es: Dictionary = {
     nextTier: 'Agrega {count} foto(s) más y todas cuestan {price} cada una.',
     tierProgress: '{count} de {qty} fotografías',
     keepShopping: 'Seguir viendo fotografías',
-    trustInstant: 'Descarga inmediata tras el pago',
+    trustInstant: 'Descarga en cuanto confirmemos tu pago',
     trustLinks: 'Enlaces válidos {days} día(s) y hasta {uses} descargas',
   },
   checkout: {
-    title: 'Pagar',
+    steps: { cart: 'Carrito', payment: 'Pago', downloads: 'Descargas' },
     orderSummary: 'Resumen del pedido',
     total: 'Total',
-    paymentSection: 'Pago',
-    loading: 'Cargando el formulario de pago…',
-    expiresIn: 'El formulario de pago vence en {time}.',
-    expired: 'El formulario de pago venció. Vuelve a empezar para generar uno nuevo.',
-    startAgain: 'Volver a empezar',
-    emailLabel: 'Correo electrónico',
-    emailHint: 'Te enviaremos aquí los enlaces de descarga. Revísalo bien: es la única forma de recibir tus fotografías.',
-    emailContinue: 'Continuar',
-    steps: { cart: 'Carrito', payment: 'Pago', downloads: 'Descargas' },
-    contactSection: 'Datos de contacto',
-    securedBy: 'Pago procesado por Payphone',
     summaryEdit: 'Editar',
-    trustLinks: 'Enlaces válidos {days} día(s), hasta {uses} descargas',
-    trustResend: 'Te los reenviamos cuando los pierdas',
-    errors: {
-      WIDGET_UNAVAILABLE: 'No pudimos cargar el formulario de pago. Revisa tu conexión y vuelve a intentarlo.',
-      INVALID_EMAIL: 'Ingresa un correo electrónico válido.',
-      UNKNOWN: 'Algo salió mal. Inténtalo de nuevo.',
-    },
   },
   transfer: {
-    methodTitle: 'Cómo quieres pagar',
-    methodCard: 'Tarjeta de crédito o débito',
-    methodCardHint: 'Pago inmediato. Recibes tus descargas al instante.',
     methodTransfer: 'Transferencia bancaria',
-    methodTransferHint: 'Transfieres desde tu banco y subes el comprobante. Activamos tus descargas al verificarlo.',
     title: 'Pago por transferencia bancaria',
     intro: 'Transfiere exactamente {amount} a la siguiente cuenta y luego sube el comprobante. Revisamos cada transferencia a mano, así que tus descargas se activan una vez que confirmemos el depósito.',
     accountTitle: 'Datos de la cuenta',
@@ -464,14 +448,12 @@ export const es: Dictionary = {
     emailHint: 'Aquí te avisamos cuando verifiquemos el pago y te enviamos los enlaces de descarga.',
     submit: 'Enviar comprobante',
     submitting: 'Enviando…',
-    payByCard: 'Prefiero pagar con tarjeta',
     reviewNotice: 'Las transferencias se revisan a mano, normalmente dentro de las siguientes 24 horas.',
     inReviewTitle: 'Comprobante en revisión',
     inReview: 'Recibimos tu comprobante y lo estamos verificando. Te escribiremos en cuanto confirmemos el pago y aquí mismo aparecerán tus descargas.',
     rejectedTitle: 'No pudimos verificar tu transferencia',
     rejected: 'Motivo: {reason}',
     tryAgain: 'Subir otro comprobante',
-    payByTransfer: 'Pagar por transferencia bancaria',
     errors: {
       RECEIPT_REQUIRED: 'Adjunta el comprobante de tu transferencia.',
       RECEIPT_TOO_LARGE: 'El archivo pesa más de 10 MB. Sube una captura o un PDF más liviano.',
@@ -485,9 +467,8 @@ export const es: Dictionary = {
     },
   },
   order: {
-    declined: 'El pago fue cancelado o rechazado. No se te cobró nada; puedes intentarlo de nuevo.',
-    unconfirmed: 'No pudimos confirmar el pago. Si se te realizó un cargo, se reversará automáticamente. Escríbenos si tienes dudas.',
-    completePayment: 'Completar el pago',
+    awaitingReceipt: 'Todavía no recibimos el comprobante de tu transferencia. Súbelo para que podamos activar tus descargas.',
+    completePayment: 'Subir el comprobante',
     downloadsTitle: 'Tus descargas',
     download: 'Descargar',
     downloadsValidity: 'Cada enlace es válido por {days} día(s) y hasta {uses} descargas. Vuelve a esta página cuando quieras y se generará uno nuevo.',
@@ -499,12 +480,13 @@ export const es: Dictionary = {
       receiptUploaded: 'Comprobante subido',
       awaitingPayment: 'Esperando el pago',
       noReceiptYet: 'Todavía sin comprobante',
+      paymentConfirmed: 'Pago confirmado',
       released: 'Descargas activadas',
       pendingRelease: 'Al confirmar el pago',
       rejected: 'No pudimos verificar el comprobante',
     },
     methodLabel: 'Método de pago',
-    methodCard: 'Tarjeta',
+    methodPayphone: 'Tarjeta (Payphone)',
     methodTransfer: 'Transferencia bancaria',
   },
   email: {
@@ -571,7 +553,7 @@ export const es: Dictionary = {
     heroBody: 'Con una cuenta guardas tus pedidos y puedes volver a descargar lo que compraste, aunque venza el enlace del correo.',
     freeOffer: 'Llévate 2 fotografías gratis',
     freeOfferHint: 'Se aplican al crear la cuenta, en la fotografía que elijas.',
-    guestNote: 'Comprar no requiere cuenta — también puedes pagar como invitado.',
+    gateNotice: 'Inicia sesión o crea una cuenta para ver las fotografías y las competencias.',
     forgotLink: '¿Olvidaste tu contraseña?',
     forgotTitle: 'Restablecer contraseña',
     forgotBody: 'Escribe el correo de tu cuenta y te enviamos un enlace para elegir una contraseña nueva.',

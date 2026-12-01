@@ -13,6 +13,7 @@ import type { ObjectId } from 'mongodb';
 import { defaultWatermarkConfig } from '../watermark.config.ts';
 import { getDb } from '../src/lib/db.ts';
 import { processOriginal } from '../src/lib/images.ts';
+import { putPhotoVariants } from '../src/lib/photos.ts';
 import { createStorageAdapter, type StorageAdapter } from '../src/lib/storage.ts';
 import { getDbConfig, getStorageAdapter } from './config.ts';
 
@@ -132,6 +133,7 @@ async function main() {
         body: processed.derivativeJpeg,
         contentType: 'image/jpeg',
       });
+      const plannedVariants = await putPhotoVariants(storage, publicWebpKey, processed.variants);
 
       const plannedDoc = {
         slug,
@@ -155,7 +157,7 @@ async function main() {
         // since that would double-encode the bucket into the key and break
         // storage.publicUrl()/getPresignedGetUrl() lookups against what was actually
         // uploaded above.
-        storage: { originalKey, publicKey: publicWebpKey },
+        storage: { originalKey, publicKey: publicWebpKey, variants: plannedVariants },
         status: 'draft',
       };
       console.log(`\n[dry-run] ${slug}${meta ? '' : ' (no seed/metadata.json entry — using slug as title)'}`);
@@ -177,6 +179,7 @@ async function main() {
       body: processed.derivativeJpeg,
       contentType: 'image/jpeg',
     });
+    const variants = await putPhotoVariants(storage, publicWebpKey, processed.variants);
 
     await db!.collection('photos').updateOne(
       { slug },
@@ -197,6 +200,7 @@ async function main() {
           lqip: processed.lqip,
           'storage.originalKey': originalKey,
           'storage.publicKey': publicWebpKey,
+          'storage.variants': variants,
           updatedAt: new Date(),
         },
         $setOnInsert: {

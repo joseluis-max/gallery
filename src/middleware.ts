@@ -1,9 +1,12 @@
 import { defineMiddleware } from 'astro:middleware';
-import type { APIContext } from 'astro';
+import type { APIContext, MiddlewareNext } from 'astro';
 import { middleware as createI18nMiddleware } from 'astro:i18n';
+import { loginRedirectFor, requiresAccount } from './lib/accessGate';
+import { compressHtmlResponse } from './lib/compress';
 import { getDbConfig, getPublicSiteUrl } from './lib/config';
 import { isForbiddenCrossOriginRequest } from './lib/csrf';
 import { getDb } from './lib/db';
+import { loadNavCompetitions } from './lib/navCompetitions';
 import { findActiveUserById, isAdmin } from './lib/users';
 
 /** PUBLIC_SITE_URL is inlined at build time and cannot move while the process is alive, so
@@ -54,7 +57,10 @@ const i18nMiddleware = createI18nMiddleware({
   fallbackType: 'rewrite',
 });
 
-export const onRequest = defineMiddleware(async (context, next) => {
+// An explicit `Promise<Response>` rather than `defineMiddleware`'s inferred type, which
+// admits `void`: the wrapper below has to hand a Response to the compressor, and every branch
+// here does produce one.
+async function handleRequest(context: APIContext, next: MiddlewareNext): Promise<Response> {
   // CSRF, first and for every path — including /admin below, so the panel is covered by the
   // same rule as the public site. This lives here rather than in Astro's own
   // `security.checkOrigin` (switched off in astro.config.mjs) because that one compares
@@ -122,10 +128,56 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return new Response('Not found', { status: 404 });
   }
 
+  // The photographs and competitions are for registered visitors. Checked before anything
+  // below does work for the page, so an anonymous request costs one session read and a
+  // redirect — no queries. The cookie snapshot is trusted here rather than re-read from the
+  // database (unlike /admin): this is a "have you registered" gate, not a privilege check,
+  // and BaseLayout already reads the same session on every page. The page itself is not
+  // rendered at all for a guest, which is what keeps a photograph's URL out of the HTML
+  // — but it cannot hide the image objects, which live in a world-readable storage prefix.
+  const gated = requiresAccount(pathname);
+  if (gated && !(await context.session?.get('user'))) {
+    // The locale comes from the path, not `params`: `requiresAccount` has just confirmed the
+    // first segment is a supported one, and `params.lang` is absent when no route matched.
+    const redirect = context.redirect(loginRedirectFor(context.url, pathname.split('/')[1]), 302);
+    // The same `private` the rendered page gets below: a guest's redirect must not be replayed
+    // to a signed-in visitor by a shared cache either.
+    redirect.headers.set('Cache-Control', 'private');
+    return redirect;
+  }
+
+  // Start the header's competitions query now, before the page renders. Astro runs a page's
+  // frontmatter to completion before its layout's even begins, so left to BaseLayout this
+  // query would queue behind every one of the page's own — one more full round trip to
+  // Mongo on each navigation. Only for public page GETs (the `[lang]` routes): the cart
+  // toggles, `/_actions/*`, API routes and image requests all pass through here too and
+  // must not each pay a query for a header they never render.
+  //
+  // Started before — not after — the session is known, on purpose: waiting for the session
+  // would queue this behind it for every signed-in visitor. A guest simply never reads the
+  // result (BaseLayout shows them a plain link), and the promise cannot reject.
+  if (request.method === 'GET' && 'lang' in context.params) {
+    context.locals.navCompetitions = loadNavCompetitions();
+  }
+
   // `i18nMiddleware`'s declared type permits returning `void` (the generic
   // MiddlewareHandler shape), which it never actually does in practice here since it
-  // always either redirects/404s or delegates to `next()` — the `?? next()` is just to
-  // satisfy that broader type, not a real runtime fallback.
+  // always either redirects/404s or delegates to `next()` — the fallback to `next()` is
+  // just to satisfy that broader type, not a real runtime path.
   const result = await i18nMiddleware(context, next);
-  return result ?? next();
+  const response = result instanceof Response ? result : await next();
+
+  // A gated page is a per-visitor render. `private` stops any shared cache (a CDN is on the
+  // README's list) from handing a signed-in render to a guest, and — unlike `no-store` —
+  // leaves the browser's back/forward cache alone.
+  if (gated) response.headers.set('Cache-Control', 'private');
+  return response;
+}
+
+// Outermost, so it sees whatever the chain above produced — a rendered page, a rewrite to
+// the admin entry point, or a redirect. Not in dev: Vite post-processes dev HTML on its
+// way out, and an already-gzipped body is not something it can do that to.
+export const onRequest = defineMiddleware(async (context, next) => {
+  const response = await handleRequest(context, next);
+  return import.meta.env.DEV ? response : compressHtmlResponse(context.request, response);
 });

@@ -112,15 +112,6 @@ describe('fulfilOrder', () => {
     expect(result.emailed).toBe(false);
   });
 
-  it('passes the customer override through only when one is given', async () => {
-    await fulfilOrder(dbMock, params({ customer: { email: 'gateway@example.com' } }));
-    expect(markOrderPaidMock.mock.calls[0][1].customer).toEqual({ email: 'gateway@example.com' });
-
-    markOrderPaidMock.mockClear();
-    await fulfilOrder(dbMock, params());
-    expect('customer' in markOrderPaidMock.mock.calls[0][1]).toBe(false);
-  });
-
   it('writes the order link in the buyer’s own locale', async () => {
     await fulfilOrder(dbMock, params({ lang: 'en' }));
 

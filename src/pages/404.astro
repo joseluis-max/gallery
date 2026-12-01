@@ -28,12 +28,16 @@ const copy = {
  */
 let recent: { slug: string; title: string; webpUrl: string; jpegUrl: string }[] = [];
 try {
-  const db = await getDb(getDbConfig());
-  const storage = createStorage();
-  recent = (await getPublishedPhotos(db)).slice(0, 4).map((photo) => {
-    const urls = getPhotoImageUrls(photo, storage);
-    return { slug: photo.slug, title: photo.title[lang], webpUrl: urls.webp, jpegUrl: urls.jpeg };
-  });
+  // Photographs are for registered visitors, and this page is reachable by anyone who
+  // mistypes a URL — so a guest gets the apology and the two links, and no strip of photographs.
+  if (await Astro.session?.get('user')) {
+    const db = await getDb(getDbConfig());
+    const storage = createStorage();
+    recent = (await getPublishedPhotos(db)).slice(0, 4).map((photo) => {
+      const urls = getPhotoImageUrls(photo, storage);
+      return { slug: photo.slug, title: photo.title[lang], webpUrl: urls.webp, jpegUrl: urls.jpeg };
+    });
+  }
 } catch {
   recent = [];
 }

@@ -1,10 +1,12 @@
 ---
 import { ObjectId } from 'mongodb';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { formatEcuadorDateTime, isPreviewableReceipt } from '../../../lib/adminOrders';
 import { listTransfersForOrder } from '../../../lib/bankTransfer';
-import { getDbConfig } from '../../../lib/config';
+import { createStorage, getDbConfig } from '../../../lib/config';
 import { getDb } from '../../../lib/db';
 import { getOrderById } from '../../../lib/orders';
+import { buildOrderThumbs } from '../../../lib/orderThumbs';
 
 const idParam = Astro.params.id as string;
 let orderId: InstanceType<typeof ObjectId>;
@@ -20,13 +22,11 @@ if (!order) {
   return new Response('Not found', { status: 404 });
 }
 
-// Deliberately not a deep link into Payphone's merchant panel: no per-transaction URL is
-// documented for it, and a fabricated link that 404s is worse than an id an operator can
-// paste into their search. If Payphone confirms such a URL exists, this becomes a link.
 const payment = order.payment;
 const card = payment && payment.cardBrand ? `${payment.cardBrand} •••• ${payment.lastDigits ?? '????'}` : null;
-// Orders paid before there was a second method carry no `method` at all, and they were all
-// Payphone — so the fallback is a fact about history, not a guess.
+// Bank transfer is the only method the shop takes now. Orders paid before it was the only one
+// carry no `method` at all, and they were all Payphone card payments — so the fallback is a
+// fact about history, not a guess. They are shown, labelled legacy, and never written again.
 const isTransfer = payment?.method === 'transfer';
 
 // This is where a bank transfer is actually decided. The receipt sits beside the total and
@@ -35,8 +35,8 @@ const isTransfer = payment?.method === 'transfer';
 // sentence need to be on screen.
 const transfers = await listTransfersForOrder(db, order._id);
 const pendingReview = transfers.find((transfer) => transfer.status === 'in-review');
-/** No browser renders HEIC, so those get a download link instead of a dead <img>. */
-const previewable = (contentType: string) => contentType.startsWith('image/') && !contentType.includes('hei');
+// Thumbnails for the line items, the same ones the Orders list shows.
+const thumbs = await buildOrderThumbs(db, createStorage(), order);
 ---
 
 <AdminLayout title={`Order #${order._id.toString().slice(-8)}`}>
@@ -70,8 +70,8 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
               <span class="font-mono text-lg">#{order._id.toString().slice(-8)}</span>
             </span>
             <p class="max-w-sm text-xs text-ink-muted">
-              Approving marks the order paid, issues the download links and emails them — the same thing a card payment does.
-              Rejecting emails the buyer your reason and leaves the order open so they can try again.
+              Approving marks the order paid, issues the download links and emails them. Rejecting emails the buyer your reason and
+              leaves the order open so they can try again.
             </p>
           </div>
         ) : (
@@ -83,7 +83,7 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
             <li class="border-t border-border pt-4">
               <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
                 <span class={transfer.status === 'in-review' ? 'text-accent' : 'text-ink-muted'}>{transfer.status}</span>
-                <span class="text-ink-muted">{new Date(transfer.submittedAt).toLocaleString()}</span>
+                <span class="text-ink-muted">{formatEcuadorDateTime(transfer.submittedAt)}</span>
                 <span>${(transfer.amountCents / 100).toFixed(2)}</span>
                 <span class="font-mono text-xs text-ink-muted">
                   {transfer.receipt.filename} · {Math.round(transfer.receipt.bytes / 1024)} KB
@@ -98,7 +98,7 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
               {transfer.reviewedBy && (
                 <p class="mt-1 text-xs text-ink-muted">
                   Reviewed by {transfer.reviewedBy}
-                  {transfer.reviewedAt ? ` · ${new Date(transfer.reviewedAt).toLocaleString()}` : ''}
+                  {transfer.reviewedAt ? ` · ${formatEcuadorDateTime(transfer.reviewedAt)}` : ''}
                   {transfer.rejectionReason ? ` · "${transfer.rejectionReason}"` : ''}
                 </p>
               )}
@@ -115,7 +115,7 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
                 Open receipt
               </a>
 
-              {previewable(transfer.receipt.contentType) && (
+              {isPreviewableReceipt(transfer.receipt.contentType) && (
                 <a href={`/api/admin/transfer-receipt/${transfer._id.toString()}`} target="_blank" rel="noopener" data-astro-reload>
                   <img
                     src={`/api/admin/transfer-receipt/${transfer._id.toString()}`}
@@ -160,7 +160,7 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b border-border-strong text-left text-xs uppercase tracking-widest text-ink-muted">
-            <th class="py-2">Photo</th>
+            <th class="py-2" colspan="2">Photo</th>
             <th class="py-2">Spec</th>
             <th class="py-2">Total</th>
           </tr>
@@ -169,6 +169,16 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
           {
             order.items.map((item) => (
               <tr class="border-b border-border">
+                <td class="w-14 py-2 pr-3">
+                  {thumbs[item.photoId.toString()] ? (
+                    <picture class="frame block h-12 w-12 bg-border">
+                      <source srcset={thumbs[item.photoId.toString()].webpUrl} type="image/webp" />
+                      <img src={thumbs[item.photoId.toString()].jpegUrl} alt="" loading="lazy" class="h-full w-full object-cover" />
+                    </picture>
+                  ) : (
+                    <span class="frame block h-12 w-12 bg-border" aria-hidden="true" />
+                  )}
+                </td>
                 <td class="py-2">{item.photoTitle}</td>
                 <td class="py-2 text-ink-muted">Digital download</td>
                 <td class="py-2">${(item.totalCents / 100).toFixed(2)}</td>
@@ -192,7 +202,7 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
         {
           order.history.map((entry) => (
             <li class="border-b border-border pb-2">
-              <span class="text-ink-muted">{new Date(entry.at).toLocaleString()}</span> — <span class="capitalize">{entry.status}</span>
+              <span class="text-ink-muted">{formatEcuadorDateTime(entry.at)}</span> — <span class="capitalize">{entry.status}</span>
               {entry.note && <span class="text-ink-muted"> · {entry.note}</span>}
             </li>
           ))
@@ -202,7 +212,8 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
 
     <div>
       <h2 class="text-sm uppercase tracking-widest text-ink-muted">Customer</h2>
-      <p class="mt-2 text-sm">{order.customer.email || '—'}</p>
+      {order.customer.name && <p class="mt-2 text-sm">{order.customer.name}</p>}
+      <p class={order.customer.name ? 'mt-0.5 text-sm text-ink-muted' : 'mt-2 text-sm'}>{order.customer.email || '—'}</p>
       <p class="mt-1 text-sm text-ink-muted">
         {
           order.userId ? (
@@ -210,7 +221,7 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
               View account →
             </a>
           ) : (
-            'Guest checkout — no account'
+            'Guest order (placed before accounts were required)'
           )
         }
       </p>
@@ -221,10 +232,10 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
           <dl class="mt-2 space-y-1">
             <div class="flex justify-between gap-4">
               <dt class="text-ink-muted">Method</dt>
-              <dd>{isTransfer ? 'Bank transfer' : 'Payphone'}</dd>
+              <dd>{isTransfer ? 'Bank transfer' : 'Payphone (legacy)'}</dd>
             </div>
             <div class="flex justify-between gap-4">
-              <dt class="text-ink-muted">{isTransfer ? 'Review id' : 'Payphone transaction'}</dt>
+              <dt class="text-ink-muted">{isTransfer ? 'Review id' : 'Payphone transaction (legacy)'}</dt>
               <dd class="font-mono">{payment.transactionId}</dd>
             </div>
             {payment.reference && (
@@ -260,72 +271,15 @@ const previewable = (contentType: string) => contentType.startsWith('image/') &&
 </AdminLayout>
 
 <script>
-  import { actions } from 'astro:actions';
+  import { bindReviewControls } from '../../../components/admin/transferReview';
 
-  // Bound on load, directly — NOT from an `astro:page-load` listener.
-  //
-  // That event is dispatched by Astro's ClientRouter runtime, and AdminLayout deliberately
-  // ships none: the panel is plain multi-page navigation, so nothing on an admin page ever
-  // fires it. This block used to copy the public site's idiom (BaseLayout does have a
-  // ClientRouter, so over there it is correct), which meant the callback never ran, the
-  // listeners were never attached, and Approve was a button that did nothing at all when
-  // clicked — no request, no error, not a line in the console. Every other script in the
-  // panel, including AdminLayout's own logout button, queries the DOM directly like this;
-  // an Astro <script> is a module and therefore deferred, so the markup above is already
-  // parsed by the time it runs.
+  // Absent on orders that were never paid by transfer — there is simply nothing to bind. The
+  // wiring itself is shared with the Review drawer on the Orders list; see transferReview.ts
+  // for why it binds on load rather than on `astro:page-load`.
   const root = document.querySelector<HTMLElement>('[data-transfer-review]');
-  // Absent on orders that were never paid by transfer — there is simply nothing to bind.
   if (root) {
     for (const controls of root.querySelectorAll<HTMLElement>('[data-review-controls]')) {
-      const transferId = controls.dataset.transferId!;
-      const approve = controls.querySelector<HTMLButtonElement>('[data-approve]')!;
-      const reject = controls.querySelector<HTMLButtonElement>('[data-reject]')!;
-      const reason = controls.querySelector<HTMLInputElement>('[data-reject-reason]')!;
-      const status = controls.querySelector<HTMLElement>('[data-review-status]')!;
-
-      /** Both buttons stay disabled after a decision lands: the row has been reviewed and
-       *  the page is now stale, so re-clicking could only produce a confusing error. */
-      function lock(message: string) {
-        approve.disabled = true;
-        reject.disabled = true;
-        status.textContent = message;
-      }
-
-      function unlock(message: string) {
-        approve.disabled = false;
-        reject.disabled = false;
-        status.textContent = message;
-      }
-
-      approve.addEventListener('click', async () => {
-        // A transfer is money changing hands on someone's word, and it is not reversible
-        // from this panel — worth one deliberate keystroke.
-        if (!window.confirm(`Approve this transfer and release the downloads for $${root.dataset.orderTotal}?`)) return;
-
-        lock('Approving…');
-        const { data, error } = await actions.admin.approveTransfer({ transferId });
-        if (error) return unlock(error.message ?? 'Something went wrong.');
-
-        lock(data?.alreadyPaid ? 'Order was already paid — queue cleared.' : 'Approved. Downloads sent.');
-        window.location.reload();
-      });
-
-      reject.addEventListener('click', async () => {
-        const text = reason.value.trim();
-        // Checked here as well as in the action so the admin is told what is missing
-        // instead of meeting a schema error after a round trip.
-        if (text.length < 3) {
-          reason.focus();
-          return unlock('Write a reason — the buyer receives it.');
-        }
-
-        lock('Rejecting…');
-        const { error } = await actions.admin.rejectTransfer({ transferId, reason: text });
-        if (error) return unlock(error.message ?? 'Something went wrong.');
-
-        lock('Rejected. The buyer has been told why.');
-        window.location.reload();
-      });
+      bindReviewControls(controls, { orderTotal: () => root.dataset.orderTotal ?? '' });
     }
   }
 </script>

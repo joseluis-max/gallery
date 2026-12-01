@@ -22,8 +22,8 @@ import { getDb } from '../lib/db';
 import { buildTransferReceivedEmail } from '../lib/orderEmail';
 import { canViewOrder, getOrderById } from '../lib/orders';
 
-/** The same shape `setOrderEmail` accepts. Kept as a plain regex rather than `z.email()`
- *  so a failure carries the error *code* the pages look up in the dictionary. */
+/** A plain regex rather than `z.email()`, so a failure carries the error *code* the pages
+ *  look up in the dictionary. */
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export const transfer = {

@@ -1,159 +1,456 @@
 ---
+// The Orders panel. One screen for the whole of the shop's back office: what is waiting on
+// you, what has sold, and — through the Review drawer — the decision on a bank transfer
+// without leaving the list. (Transfers used to be a separate queue; /admin/transfers now
+// redirects here.)
+//
+// Everything that decides what is shown lives in lib/adminOrders.ts, where it is tested. This
+// file only lays it out.
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import { countTransfersInReview } from '../../../lib/bankTransfer';
-import { getDbConfig } from '../../../lib/config';
+import StatTile from '../../../components/admin/StatTile.astro';
+import { BANK_ACCOUNT } from '../../../lib/bankTransfer';
+import {
+  getOrdersSummary,
+  isPreviewableReceipt,
+  listOrdersPage,
+  ORDERS_PAGE_SIZE,
+  listReviewOrderIds,
+  ordersQueryString,
+  parseOrderFilters,
+  formatEcuadorDateTime,
+  relativeTime,
+  type OrderTab,
+  type PaymentBadgeTone,
+} from '../../../lib/adminOrders';
+import { formatCents, formatCount, percentChange } from '../../../lib/charts';
+import { createStorage, getDbConfig } from '../../../lib/config';
 import { getDb } from '../../../lib/db';
-import type { OrderDoc } from '../../../lib/orders';
-import { listUnreconciledAttempts } from '../../../lib/payments';
 
 const db = await getDb(getDbConfig());
+const filters = parseOrderFilters(Astro.url.searchParams);
 
-// Bank transfers deliver nothing until a person approves them, so an unreviewed queue is a
-// customer waiting — the one number on this page that is about someone else's time rather
-// than about a fault.
-const transfersInReview = await countTransfersInReview(db);
+const reviewOrderIds = await listReviewOrderIds(db);
+const [summary, list] = await Promise.all([
+  getOrdersSummary(db, reviewOrderIds),
+  listOrdersPage(db, createStorage(), filters, reviewOrderIds),
+]);
 
-// Payphone has no webhook, so the buyer's browser is a mandatory link in the fulfilment
-// chain: a closed tab or a dead process can strand a payment with nothing to retry it.
-// Stripe's webhook retries were the compensating control; this section is. It should
-// render nothing — every row is a payment that needs a human.
-//
-// 10 minutes is twice Payphone's five-minute reversal window, so anything listed here has
-// already passed the point where it could resolve itself.
-const unreconciled = await listUnreconciledAttempts(db, 10 * 60 * 1000);
-const needsAttention = unreconciled.approvedButUnfulfilled.length + unreconciled.stalledConfirms.length;
+const now = new Date();
 
-const statusFilter = Astro.url.searchParams.get('status');
-const search = Astro.url.searchParams.get('q')?.trim();
+/** Cancelled and Refunded are tabs only once an order actually has that status — nothing in
+ *  the app writes them yet, and two permanently-empty tabs would just be clutter. */
+const TABS: { key: OrderTab; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'review', label: 'Needs review' },
+  { key: 'awaiting', label: 'Awaiting payment' },
+  { key: 'paid', label: 'Paid' },
+  { key: 'free', label: 'Free' },
+  ...(summary.counts.cancelled > 0 || filters.tab === 'cancelled' ? [{ key: 'cancelled' as const, label: 'Cancelled' }] : []),
+  ...(summary.counts.refunded > 0 || filters.tab === 'refunded' ? [{ key: 'refunded' as const, label: 'Refunded' }] : []),
+];
 
-const query: Record<string, unknown> = {};
-if (statusFilter) query.status = statusFilter;
-if (search) {
-  const { ObjectId } = await import('mongodb');
-  const orClauses: Record<string, unknown>[] = [{ 'customer.email': { $regex: search, $options: 'i' } }];
-  try {
-    orClauses.push({ _id: new ObjectId(search) });
-  } catch {
-    // Not a valid ObjectId — search by email only.
-  }
-  query.$or = orClauses;
-}
+const href = (overrides: Parameters<typeof ordersQueryString>[1] = {}) => `/admin/orders${ordersQueryString(filters, overrides)}`;
+const exportHref = `/admin/orders/export.csv${ordersQueryString(filters, { page: 1 })}`;
 
-const orders = await db.collection<OrderDoc>('orders').find(query).sort({ createdAt: -1 }).limit(200).toArray();
+const hasActiveFilters = Boolean(filters.q || filters.from || filters.to || filters.sort !== 'newest');
+
+const badgeClass: Record<PaymentBadgeTone, string> = {
+  attention: 'border-accent/40 bg-accent-wash text-accent',
+  ok: 'border-border-strong text-ink',
+  warn: 'border-accent text-accent',
+  muted: 'border-border text-ink-muted',
+};
+
+const first = list.total === 0 ? 0 : (list.page - 1) * ORDERS_PAGE_SIZE + 1;
+const last = Math.min(list.page * ORDERS_PAGE_SIZE, list.total);
 ---
 
 <AdminLayout title="Orders">
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <h1 class="font-display text-2xl">Orders</h1>
-    <a href={`/admin/orders/export.csv${statusFilter ? `?status=${statusFilter}` : ''}`} class="text-sm underline">
-      Export CSV
-    </a>
+    <a href={exportHref} class="text-sm underline hover:text-accent">Export CSV{hasActiveFilters || filters.tab !== 'all' ? ' (filtered)' : ''}</a>
   </div>
 
-  {
-    transfersInReview > 0 && (
-      <section class="panel mt-6 border-accent p-4">
-        <h2 class="text-sm uppercase tracking-widest text-accent">Bank transfers waiting for review</h2>
-        <p class="mt-2 text-sm">
-          <strong>{transfersInReview}</strong> buyer(s) have transferred money and uploaded a receipt. Nothing is delivered
-          until you approve it — <a href="/admin/transfers" class="underline">open the queue</a>.
-        </p>
-      </section>
-    )
-  }
+  {/* What is waiting on a person comes first and is the only tile in the accent colour; the
+      other three are the shop in numbers. */}
+  <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <StatTile
+      label="Needs review"
+      value={formatCount(summary.counts.review)}
+      note={summary.counts.review === 0 ? 'Nothing waiting' : 'Receipts to approve or reject'}
+      href={href({ tab: 'review' })}
+      tone={summary.counts.review > 0 ? 'accent' : undefined}
+    />
+    <StatTile
+      label="Awaiting payment"
+      value={formatCount(summary.counts.awaiting)}
+      note="Not paid, nothing to review"
+      href={href({ tab: 'awaiting' })}
+    />
+    <StatTile
+      label="Paid today"
+      value={formatCents(summary.paidToday.cents)}
+      note={`${summary.paidToday.count} order${summary.paidToday.count === 1 ? '' : 's'}`}
+    />
+    <StatTile
+      label="Revenue this month"
+      value={formatCents(summary.revenueThisMonthCents)}
+      deltaPct={percentChange(summary.revenueThisMonthCents, summary.revenueLastMonthCents)}
+      deltaLabel="vs last month"
+    />
+  </div>
 
-  {
-    needsAttention > 0 && (
-      <section class="panel mt-6 border-accent p-4">
-        <h2 class="text-sm uppercase tracking-widest text-accent">Payments needing attention</h2>
+  <nav class="mt-6 flex flex-wrap gap-x-6 gap-y-1 border-b border-border text-sm" aria-label="Order status">
+    {
+      TABS.map((tab) => {
+        const active = filters.tab === tab.key;
+        const count = summary.counts[tab.key];
+        return (
+          <a
+            href={href({ tab: tab.key })}
+            aria-current={active ? 'page' : undefined}
+            class={`-mb-px border-b-2 px-0.5 py-2.5 transition-colors ${
+              active ? 'border-accent text-ink' : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            {tab.label}
+            <span class={`ml-1.5 text-xs ${tab.key === 'review' && count > 0 ? 'text-accent' : 'text-ink-muted'}`}>{formatCount(count)}</span>
+          </a>
+        );
+      })
+    }
+  </nav>
 
-        {unreconciled.approvedButUnfulfilled.length > 0 && (
-          <div class="mt-3">
-            <p class="text-sm">
-              <strong>{unreconciled.approvedButUnfulfilled.length}</strong> payment(s) Payphone approved against an order that is
-              not paid. The buyer was charged and has received nothing — these need fulfilling by hand.
-            </p>
-            <ul class="mt-2 space-y-1 text-sm">
-              {unreconciled.approvedButUnfulfilled.map((attempt) => (
-                <li class="flex flex-wrap items-center justify-between gap-2">
-                  <a href={`/admin/orders/${attempt.orderId.toString()}`} class="underline">
-                    Order #{attempt.orderId.toString().slice(-8)}
-                  </a>
-                  <span class="font-mono text-xs text-ink-muted">
-                    tx {attempt.payphoneTransactionId ?? '—'} · ${(attempt.amountCents / 100).toFixed(2)} · {attempt.orderStatus}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {unreconciled.stalledConfirms.length > 0 && (
-          <div class="mt-4">
-            <p class="text-sm">
-              <strong>{unreconciled.stalledConfirms.length}</strong> confirmation(s) started and never finished. Whether the charge
-              stands depends on whether Payphone received the call — check each transaction in the Payphone panel.
-            </p>
-            <ul class="mt-2 space-y-1 text-sm">
-              {unreconciled.stalledConfirms.map((attempt) => (
-                <li class="flex flex-wrap items-center justify-between gap-2">
-                  <a href={`/admin/orders/${attempt.orderId.toString()}`} class="underline">
-                    Order #{attempt.orderId.toString().slice(-8)}
-                  </a>
-                  <span class="font-mono text-xs text-ink-muted">
-                    tx {attempt.payphoneTransactionId ?? '—'} · started {attempt.confirmStartedAt?.toISOString().slice(0, 16) ?? '—'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-    )
-  }
-
-  <form class="mt-4 flex flex-wrap items-center gap-3 text-sm">
-    <input type="search" name="q" value={search ?? ''} placeholder="Search by email or order id" class="field" />
-    <select name="status" class="field">
-      <option value="">All statuses</option>
-      {(['pending', 'paid', 'fulfilled', 'cancelled', 'refunded'] as const).map((s) => (
-        <option value={s} selected={statusFilter === s}>{s}</option>
-      ))}
-    </select>
-    <button type="submit" class="btn btn-ghost py-1.5">Filter</button>
+  <form method="get" class="mt-4 flex flex-wrap items-end gap-3 text-sm">
+    {filters.tab !== 'all' && <input type="hidden" name="tab" value={filters.tab} />}
+    <label class="flex flex-col gap-1 text-xs text-ink-muted">
+      Search
+      <input
+        type="search"
+        name="q"
+        value={filters.q}
+        placeholder="Email, name, photo, or order #"
+        class="field w-64 text-sm text-ink"
+      />
+    </label>
+    <label class="flex flex-col gap-1 text-xs text-ink-muted">
+      From
+      <input type="date" name="from" value={filters.from ?? ''} class="field text-sm text-ink" />
+    </label>
+    <label class="flex flex-col gap-1 text-xs text-ink-muted">
+      To
+      <input type="date" name="to" value={filters.to ?? ''} class="field text-sm text-ink" />
+    </label>
+    <label class="flex flex-col gap-1 text-xs text-ink-muted">
+      Sort
+      <select name="sort" class="field text-sm text-ink">
+        <option value="newest" selected={filters.sort === 'newest'}>Newest first</option>
+        <option value="oldest" selected={filters.sort === 'oldest'}>Oldest first</option>
+        <option value="total-high" selected={filters.sort === 'total-high'}>Total, high to low</option>
+        <option value="total-low" selected={filters.sort === 'total-low'}>Total, low to high</option>
+      </select>
+    </label>
+    <button type="submit" class="btn btn-ghost py-1.5">Apply</button>
+    {
+      hasActiveFilters && (
+        <a href={href({ q: '', from: null, to: null, sort: 'newest' })} class="py-2 text-xs text-ink-muted underline hover:text-ink">
+          Reset
+        </a>
+      )
+    }
   </form>
 
-  <table class="mt-6 w-full text-sm">
+  <p class="mt-5 text-xs text-ink-muted" aria-live="polite">
+    {
+      list.total === 0
+        ? 'No orders match.'
+        : `${formatCount(list.total)} order${list.total === 1 ? '' : 's'} · ${formatCents(list.totalCents)}`
+    }
+    {list.total > 0 && ` · showing ${first}–${last}`}
+  </p>
+
+  {/* Scrolls sideways on a narrow window instead of pushing the Review button off the page. */}
+  <div class="mt-2 overflow-x-auto">
+  <table class="w-full text-sm">
     <thead>
       <tr class="border-b border-border-strong text-left text-xs uppercase tracking-widest text-ink-muted">
-        <th class="py-2">Date</th>
-        <th class="py-2">Customer</th>
-        <th class="py-2">Items</th>
-        <th class="py-2">Total</th>
-        <th class="py-2">Status</th>
+        <th class="py-2 pr-2.5">Order</th>
+        <th class="py-2 pr-2.5">Customer</th>
+        <th class="py-2 pr-2.5">Photos</th>
+        <th class="py-2 pr-2.5 text-right">Total</th>
+        <th class="py-2 pr-2.5">Payment</th>
+        <th class="py-2 pr-2.5">Status</th>
+        <th class="py-2 pr-2.5">Placed</th>
+        <th class="py-2"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
       {
-        orders.map((order) => (
-          <tr class="border-b border-border">
-            <td class="py-2 text-ink-muted">{new Date(order.createdAt).toLocaleDateString()}</td>
-            <td class="py-2">
-              <a href={`/admin/orders/${order._id.toString()}`} class="hover:underline">
-                {order.customer.email || order._id.toString().slice(-8)}
-              </a>
-            </td>
-            <td class="py-2 text-ink-muted">{order.items.length}</td>
-            <td class="py-2">${(order.totalCents / 100).toFixed(2)}</td>
-            <td class="py-2 capitalize">{order.status}</td>
-          </tr>
-        ))
+        list.rows.map(({ order, transfer, badge }) => {
+          const number = order._id.toString().slice(-8);
+          const waiting = transfer?.status === 'in-review' ? transfer : null;
+          const shown = order.items.slice(0, 3);
+          const more = order.items.length - shown.length;
+          return (
+            <tr class="border-b border-border align-middle hover:bg-ink/[0.03]">
+              <td class="py-2.5 pr-2.5">
+                <a href={`/admin/orders/${order._id.toString()}`} class="font-mono hover:underline">#{number}</a>
+              </td>
+              <td class="max-w-[9.5rem] py-2.5 pr-2.5">
+                {order.customer.name && <span class="block truncate">{order.customer.name}</span>}
+                <span class={`block truncate ${order.customer.name ? 'text-xs text-ink-muted' : ''}`}>{order.customer.email || '—'}</span>
+              </td>
+              <td class="py-2.5 pr-2.5">
+                <div class="flex items-center gap-2">
+                  <div class="flex -space-x-2">
+                    {shown.map((item) => {
+                      const thumb = list.thumbs[item.photoId.toString()];
+                      return thumb ? (
+                        <picture class="frame h-8 w-8 shrink-0 border-2 border-surface bg-border">
+                          <source srcset={thumb.webpUrl} type="image/webp" />
+                          <img src={thumb.jpegUrl} alt={item.photoTitle} loading="lazy" class="h-full w-full object-cover" />
+                        </picture>
+                      ) : (
+                        <span class="frame h-8 w-8 shrink-0 border-2 border-surface bg-border" aria-hidden="true" />
+                      );
+                    })}
+                  </div>
+                  {more > 0 && <span class="text-xs text-ink-muted">+{more}</span>}
+                  {/* The title is a luxury: only on a screen wide enough for it. The thumbnails
+                      carry the photographs' titles as alt text, and the full list is a tooltip. */}
+                  <span
+                    class="hidden min-w-0 max-w-[9rem] truncate text-xs text-ink-muted xl:block"
+                    title={order.items.map((item) => item.photoTitle).join(', ')}
+                  >
+                    {order.items[0]?.photoTitle ?? '—'}{order.items.length > 1 ? ` (${order.items.length})` : ''}
+                  </span>
+                </div>
+              </td>
+              <td class="py-2.5 pr-2.5 text-right [font-variant-numeric:tabular-nums]">{formatCents(order.totalCents)}</td>
+              <td class="py-2.5 pr-2.5">
+                <span class={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] ${badgeClass[badge.tone]}`}>{badge.label}</span>
+              </td>
+              <td class="py-2.5 pr-2.5">
+                <span class={`status-pill ${order.status === 'paid' ? 'status-pill-done' : ''} ${order.status === 'cancelled' || order.status === 'refunded' ? 'opacity-60' : ''}`}>
+                  {order.status}
+                </span>
+              </td>
+              <td class="whitespace-nowrap py-2.5 pr-2.5 text-xs text-ink-muted" title={formatEcuadorDateTime(order.createdAt)}>
+                {relativeTime(order.createdAt, now)}
+              </td>
+              <td class="whitespace-nowrap py-2.5 text-right">
+                {waiting ? (
+                  <button
+                    type="button"
+                    data-open-review
+                    data-transfer-id={waiting._id.toString()}
+                    data-order-url={`/admin/orders/${order._id.toString()}`}
+                    data-order-number={number}
+                    data-total={(order.totalCents / 100).toFixed(2)}
+                    data-customer={order.customer.email}
+                    data-reference={waiting.reference ?? ''}
+                    data-submitted={formatEcuadorDateTime(waiting.submittedAt)}
+                    data-file={`${waiting.receipt.filename} · ${Math.round(waiting.receipt.bytes / 1024)} KB`}
+                    data-previewable={isPreviewableReceipt(waiting.receipt.contentType) ? 'true' : 'false'}
+                    class="btn btn-primary px-3.5 py-1 text-xs"
+                  >
+                    Review
+                  </button>
+                ) : (
+                  <a href={`/admin/orders/${order._id.toString()}`} class="text-xs text-ink-muted underline hover:text-ink">
+                    View
+                  </a>
+                )}
+              </td>
+            </tr>
+          );
+        })
       }
-      {orders.length === 0 && (
-        <tr>
-          <td colspan="5" class="py-4 text-ink-muted">No orders match this filter.</td>
-        </tr>
-      )}
+      {
+        list.rows.length === 0 && (
+          <tr>
+            <td colspan="8" class="py-10 text-center text-ink-muted">
+              {filters.tab === 'review'
+                ? 'No receipts are waiting for review.'
+                : hasActiveFilters || filters.tab !== 'all'
+                  ? 'No orders match these filters.'
+                  : 'No orders yet.'}
+              {(hasActiveFilters || filters.tab !== 'all') && (
+                <a href="/admin/orders" class="ml-2 underline hover:text-ink">
+                  Clear filters
+                </a>
+              )}
+            </td>
+          </tr>
+        )
+      }
     </tbody>
   </table>
+  </div>
+
+  {
+    list.pageCount > 1 && (
+      <nav class="mt-5 flex items-center justify-between text-sm" aria-label="Pages">
+        {list.page > 1 ? (
+          <a href={href({ page: list.page - 1 })} class="btn btn-ghost py-1.5" rel="prev">
+            &larr; Newer
+          </a>
+        ) : (
+          <span />
+        )}
+        <span class="text-xs text-ink-muted">
+          Page {list.page} of {list.pageCount}
+        </span>
+        {list.page < list.pageCount ? (
+          <a href={href({ page: list.page + 1 })} class="btn btn-ghost py-1.5" rel="next">
+            Older &rarr;
+          </a>
+        ) : (
+          <span />
+        )}
+      </nav>
+    )
+  }
+
+  {/* The Review drawer. One element, filled from the clicked row's data-* attributes, so the
+      list stays a plain server-rendered table. Everything the buyer typed (reference, file
+      name) is written with textContent, never as markup. */}
+  <dialog
+    data-review-drawer
+    aria-labelledby="review-drawer-title"
+    class="m-0 ml-auto h-dvh max-h-none w-full max-w-md overflow-y-auto border-l border-border-strong bg-surface p-0 text-ink shadow-2xl backdrop:bg-ink/40"
+  >
+    <div class="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+      <div>
+        <p class="text-[10px] uppercase tracking-widest text-ink-muted">Bank transfer</p>
+        <h2 id="review-drawer-title" class="font-display text-xl">Order <span class="font-mono text-lg">#<span data-d-number></span></span></h2>
+        <p class="mt-1 text-xs text-ink-muted" data-d-customer></p>
+      </div>
+      <button type="button" data-close-drawer class="btn btn-ghost px-3 py-1 text-xs">Close</button>
+    </div>
+
+    <div class="space-y-4 px-5 py-4">
+      <div class="flex flex-wrap gap-3">
+        {/* The figure to match, stated once and big. The buyer never tells us what they
+            transferred, so this panel cannot compare two numbers for you — it puts the one
+            number that matters next to the receipt and gets out of the way. */}
+        <span class="rounded-md border border-accent/40 bg-accent-wash px-4 py-2.5">
+          <span class="block text-[10px] uppercase tracking-widest text-ink-muted">Expect in {BANK_ACCOUNT.bank}</span>
+          <span class="font-display text-2xl text-accent">$<span data-d-total></span></span>
+        </span>
+        <span class="rounded-md border border-border px-4 py-2.5">
+          <span class="block text-[10px] uppercase tracking-widest text-ink-muted">Concept / reference</span>
+          <span class="font-mono text-lg">#<span data-d-number></span></span>
+        </span>
+      </div>
+
+      <dl class="space-y-1 text-sm">
+        <div class="flex justify-between gap-4">
+          <dt class="text-ink-muted">Submitted</dt>
+          <dd data-d-submitted></dd>
+        </div>
+        <div class="flex justify-between gap-4" data-d-reference-row>
+          <dt class="text-ink-muted">Buyer reference</dt>
+          <dd class="font-mono" data-d-reference></dd>
+        </div>
+        <div class="flex justify-between gap-4">
+          <dt class="text-ink-muted">File</dt>
+          <dd class="font-mono text-xs" data-d-file></dd>
+        </div>
+      </dl>
+
+      <div>
+        <a href="#" target="_blank" rel="noopener" data-astro-reload data-d-open class="text-sm underline hover:text-accent">Open receipt in a new tab</a>
+        <img data-d-img hidden alt="Receipt" class="mt-3 max-h-96 w-auto rounded border border-border" />
+        <p data-d-nopreview hidden class="mt-2 text-xs text-ink-muted">This file type cannot be previewed in the browser — open it to read it.</p>
+      </div>
+
+      <div data-review-controls class="border-t border-border pt-4">
+        <label class="block text-sm">
+          Reason (required to reject, emailed to the buyer)
+          <input
+            type="text"
+            data-reject-reason
+            maxlength="500"
+            placeholder="e.g. the receipt is for $2.00, this order is $6.00"
+            class="field mt-1 w-full"
+          />
+        </label>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" data-approve class="btn btn-primary px-5 py-2">Approve &amp; release downloads</button>
+          <button type="button" data-reject class="btn btn-ghost px-5 py-2">Reject</button>
+        </div>
+        <p data-review-status class="mt-2 min-h-5 text-sm text-ink-muted" role="status"></p>
+        <p class="mt-3 max-w-sm text-xs text-ink-muted">
+          Approving marks the order paid, issues the download links and emails them. Rejecting emails the buyer your reason and
+          leaves the order open so they can try again.
+        </p>
+      </div>
+
+      <a href="#" data-d-order-link class="inline-block text-sm text-ink-muted underline hover:text-ink">Open the full order &rarr;</a>
+    </div>
+  </dialog>
 </AdminLayout>
+
+<script>
+  import { bindReviewControls } from '../../../components/admin/transferReview';
+
+  const drawer = document.querySelector<HTMLDialogElement>('[data-review-drawer]');
+  if (drawer) {
+    const controls = drawer.querySelector<HTMLElement>('[data-review-controls]')!;
+    const approve = controls.querySelector<HTMLButtonElement>('[data-approve]')!;
+    const reject = controls.querySelector<HTMLButtonElement>('[data-reject]')!;
+    const reason = controls.querySelector<HTMLInputElement>('[data-reject-reason]')!;
+    const status = controls.querySelector<HTMLElement>('[data-review-status]')!;
+
+    // Bound once. The transfer id is read from `controls.dataset` at click time, and the
+    // total from the drawer, so pointing it at another row is just rewriting two attributes.
+    bindReviewControls(controls, { orderTotal: () => drawer.dataset.total ?? '' });
+
+    const text = (selector: string, value: string) => {
+      for (const el of drawer.querySelectorAll<HTMLElement>(selector)) el.textContent = value;
+    };
+
+    function open(button: HTMLButtonElement) {
+      const d = button.dataset;
+      drawer!.dataset.total = d.total ?? '';
+      controls.dataset.transferId = d.transferId ?? '';
+
+      text('[data-d-number]', d.orderNumber ?? '');
+      text('[data-d-total]', d.total ?? '');
+      text('[data-d-customer]', d.customer || 'No email on the order');
+      text('[data-d-submitted]', d.submitted ?? '');
+      text('[data-d-reference]', d.reference ?? '');
+      text('[data-d-file]', d.file ?? '');
+      drawer!.querySelector<HTMLElement>('[data-d-reference-row]')!.hidden = !d.reference;
+
+      const receiptUrl = `/api/admin/transfer-receipt/${d.transferId}`;
+      drawer!.querySelector<HTMLAnchorElement>('[data-d-open]')!.href = receiptUrl;
+      drawer!.querySelector<HTMLAnchorElement>('[data-d-order-link]')!.href = d.orderUrl ?? '#';
+
+      const img = drawer!.querySelector<HTMLImageElement>('[data-d-img]')!;
+      const previewable = d.previewable === 'true';
+      img.hidden = !previewable;
+      // Cleared first so a previous receipt never shows while the next one loads.
+      img.removeAttribute('src');
+      if (previewable) img.src = receiptUrl;
+      drawer!.querySelector<HTMLElement>('[data-d-nopreview]')!.hidden = previewable;
+
+      reason.value = '';
+      approve.disabled = false;
+      reject.disabled = false;
+      status.textContent = '';
+
+      drawer!.showModal();
+    }
+
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-open-review]')) {
+      button.addEventListener('click', () => open(button));
+    }
+    drawer.querySelector('[data-close-drawer]')!.addEventListener('click', () => drawer.close());
+    // A click on the backdrop lands on the <dialog> element itself, not on its content.
+    drawer.addEventListener('click', (event) => {
+      if (event.target === drawer) drawer.close();
+    });
+  }
+</script>

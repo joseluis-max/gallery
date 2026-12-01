@@ -1,0 +1,87 @@
+---
+/**
+ * Previous / next within the set the photograph is browsed in (its competition, or the
+ * portfolio). Plain links — each is a real page, so it works without JavaScript, can be
+ * opened in a new tab, and ClientRouter handles the navigation like any other.
+ *
+ * At either end the missing side is a muted, non-interactive placeholder rather than
+ * nothing, so the other link doesn't jump sideways between the first, middle and last
+ * photograph of a set.
+ */
+interface Neighbour {
+  slug: string;
+  title: string;
+}
+
+interface Props {
+  lang: string;
+  prev: Neighbour | null;
+  next: Neighbour | null;
+  labels: { prev: string; next: string; group: string };
+}
+
+const { lang, prev, next, labels } = Astro.props;
+---
+
+{
+  (prev || next) && (
+    <nav aria-label={labels.group} class="flex items-center gap-6 text-xs uppercase tracking-widest" data-photo-nav>
+      {prev ? (
+        <a
+          href={`/${lang}/gallery/${prev.slug}`}
+          rel="prev"
+          data-photo-nav-link="prev"
+          aria-label={`${labels.prev}: ${prev.title}`}
+          class="text-ink-muted transition-colors hover:text-ink"
+        >
+          &larr; {labels.prev}
+        </a>
+      ) : (
+        <span aria-disabled="true" class="text-ink-muted/40">
+          &larr; {labels.prev}
+        </span>
+      )}
+      {next ? (
+        <a
+          href={`/${lang}/gallery/${next.slug}`}
+          rel="next"
+          data-photo-nav-link="next"
+          aria-label={`${labels.next}: ${next.title}`}
+          class="text-ink-muted transition-colors hover:text-ink"
+        >
+          {labels.next} &rarr;
+        </a>
+      ) : (
+        <span aria-disabled="true" class="text-ink-muted/40">
+          {labels.next} &rarr;
+        </span>
+      )}
+    </nav>
+  )
+}
+
+<script>
+  // Bound at module top level, once. ClientRouter runs a given script exactly once per
+  // document lifetime (it remembers every script it has run, by src or content), so this
+  // one `document` listener serves every photograph page the visitor moves through — it
+  // does not stack up per navigation. For that same reason it must not close over this
+  // page's elements: whichever page the module first ran on is long gone, so the links are
+  // re-queried on every press.
+  const isTypingTarget = (target: EventTarget | null): boolean =>
+    target instanceof HTMLElement && (target.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (isTypingTarget(event.target)) return;
+    // The enlarged view owns the keyboard while it is open (zoom, pan, Escape).
+    if (document.querySelector('[data-lightbox-overlay]:not(.hidden)')) return;
+
+    const direction = event.key === 'ArrowLeft' ? 'prev' : 'next';
+    const link = document.querySelector<HTMLAnchorElement>(`[data-photo-nav] a[data-photo-nav-link="${direction}"]`);
+    if (!link) return;
+
+    event.preventDefault();
+    link.click();
+  });
+</script>

@@ -1,11 +1,11 @@
 // What happens the moment an order becomes paid: the order flips, one download token is
 // minted per item, and the links are emailed.
 //
-// This lived inside api/payphone-confirm.ts until a second payment method needed it. A
-// bank transfer approved in the admin panel has to deliver *exactly* what a card payment
-// delivers — same tokens, same TTL, same receipt — and the way to guarantee that is for
-// there to be one implementation, in the same spirit as lib/images.ts being the single
-// pipeline behind both the CLI ingest and the admin upload.
+// A bank transfer approved in the admin panel is the only way an order becomes paid, and
+// everything it delivers — the tokens, their TTL, the receipt email — comes from this one
+// implementation, in the same spirit as lib/images.ts being the single pipeline behind both
+// the CLI ingest and the admin upload. (It used to be shared with the Payphone return leg,
+// which is why it is a module of its own rather than inline in the admin action.)
 //
 // Nothing here reads the environment. Callers pass the emailer, the site URL and the token
 // policy in, which keeps this testable without an Astro runtime and keeps src/lib/config.ts
@@ -19,13 +19,10 @@ import { markOrderPaid, type OrderDoc, type OrderPayment } from './orders';
 
 export interface FulfilOrderParams {
   order: OrderDoc;
-  /** Who is claiming the money arrived — `payphone-confirm`, or `admin:<email>` for a
-   *  reviewed bank transfer. Recorded on the order's history entry, never defaulted. */
+  /** Who is claiming the money arrived — `admin:<email>` for a reviewed bank transfer.
+   *  Recorded on the order's history entry, never defaulted. */
   actor: string;
   payment: OrderPayment;
-  /** Overwrites the address on the order when the payment carried a better one. Only the
-   *  Payphone path has this; a transfer's address is whatever the buyer already gave. */
-  customer?: { email: string; name?: string };
   lang: Locale;
   siteUrl: string;
   ttlDays: number;
@@ -53,7 +50,6 @@ export async function fulfilOrder(db: Db, params: FulfilOrderParams): Promise<Fu
     orderId: params.order._id,
     actor: params.actor,
     payment: params.payment,
-    ...(params.customer ? { customer: params.customer } : {}),
   });
 
   if (!paid) return { paid: null, emailed: false };
@@ -72,8 +68,8 @@ export async function fulfilOrder(db: Db, params: FulfilOrderParams): Promise<Fu
 
   const email = paid.customer.email;
   if (!email) {
-    // Both payment paths collect an address before they can complete, so this should be
-    // unreachable — but the purchase is still complete and still collectable from the
+    // The order is seeded with the account's address and the receipt form requires one, so
+    // this should be unreachable — but the purchase is still complete and still collectable from the
     // order page, so it earns a log line rather than a thrown error.
     console.error('fulfilOrder: order paid with no email address to send the links to', paid._id.toString());
     return { paid, emailed: false };
