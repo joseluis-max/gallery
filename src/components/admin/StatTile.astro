@@ -13,9 +13,15 @@ interface Props {
   deltaPct?: number | null;
   deltaLabel?: string;
   href?: string;
+  /** A line of plain context under the value ("3 orders") — for a figure that has no
+   *  comparison period to hang a delta on. */
+  note?: string;
+  /** `accent` for the one tile that is somebody waiting on you rather than a number about
+   *  the past. Used sparingly, or nothing stands out. */
+  tone?: 'accent';
 }
 
-const { label, value, deltaPct = null, deltaLabel, href } = Astro.props;
+const { label, value, deltaPct = null, deltaLabel, href, note, tone } = Astro.props;
 
 const Tag = href ? 'a' : 'div';
 const direction = deltaPct === null ? 'flat' : deltaPct > 0 ? 'up' : deltaPct < 0 ? 'down' : 'flat';
@@ -25,9 +31,10 @@ const deltaClass = direction === 'up' ? 'text-data' : direction === 'down' ? 'te
 const arrow = direction === 'up' ? '↑' : direction === 'down' ? '↓' : '';
 ---
 
-<Tag class={`panel block p-4 ${href ? 'hover:border-ink' : ''}`} href={href}>
+<Tag class={`panel block p-4 ${tone === 'accent' ? 'border-accent/40 bg-accent-wash' : ''} ${href ? 'hover:border-ink' : ''}`} href={href}>
   <p class="text-xs uppercase tracking-widest text-ink-muted">{label}</p>
-  <p class="mt-1 font-body text-2xl font-semibold">{value}</p>
+  <p class={`mt-1 font-body text-2xl font-semibold ${tone === 'accent' ? 'text-accent' : ''}`}>{value}</p>
+  {note && <p class="mt-1 text-xs text-ink-muted">{note}</p>}
   {
     deltaPct !== null && (
       <p class={`mt-1 text-xs ${deltaClass}`}>

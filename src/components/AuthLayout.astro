@@ -1,4 +1,5 @@
 ---
+import { requiresAccount } from '../lib/accessGate';
 import { createStorage, getDbConfig } from '../lib/config';
 import { getDb } from '../lib/db';
 import { getDictionary, type Locale } from '../lib/i18n';
@@ -38,6 +39,11 @@ const [hero] = await getFeaturedPhotos(db, 1);
 const [fallback] = hero ? [] : await getPublishedPhotos(db);
 const cover = hero ?? fallback ?? null;
 const urls = cover ? getPhotoImageUrls(cover, storage) : null;
+
+// True when the visitor was bounced here from a page that needs an account (the gallery,
+// competitions, …), as opposed to choosing to sign in. `next` is already same-site-path
+// filtered by the caller, so parsing it against a dummy origin only ever reads its pathname.
+const fromGate = mode !== 'recover' && requiresAccount(new URL(next, 'http://local.invalid').pathname);
 
 const signInHref = `/${lang}/account/login?next=${encodeURIComponent(next)}`;
 const registerHref = `/${lang}/account/register?next=${encodeURIComponent(next)}`;
@@ -84,6 +90,18 @@ const registerHref = `/${lang}/account/register?next=${encodeURIComponent(next)}
         </a>
       </div>
 
+      {
+        fromGate && (
+          <p class="mt-5 flex items-start gap-2.5 rounded-md bg-accent-wash p-3 text-sm">
+            <svg class="mt-0.5 h-4 w-4 shrink-0 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4.5" y="10" width="15" height="10" rx="2" />
+              <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+            </svg>
+            {t.account.gateNotice}
+          </p>
+        )
+      }
+
       <div class="mt-6">
         <slot />
       </div>
@@ -102,7 +120,5 @@ const registerHref = `/${lang}/account/register?next=${encodeURIComponent(next)}
         )
       }
     </div>
-
-    <p class="text-xs text-ink-muted">{t.account.guestNote}</p>
   </main>
 </div>

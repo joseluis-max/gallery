@@ -1,51 +1,28 @@
 import type { APIRoute } from 'astro';
-import { listPublishedCompetitions } from '../lib/competitions';
-import { getDbConfig } from '../lib/config';
-import { getDb } from '../lib/db';
-import type { PhotoDoc } from '../lib/photos';
 
 export const prerender = false;
 
 const LOCALES = ['es', 'en'] as const;
-const STATIC_PATHS = ['', 'competitions', 'portfolio', 'gallery', 'about'];
+
+// Only the pages a visitor without an account can actually open. The gallery, every
+// photograph, the competitions and the portfolio need an account (see lib/accessGate.ts) —
+// a crawler following those URLs would just be bounced to the sign-in page, and listing them
+// would advertise photograph slugs to anyone who reads a sitemap.
+const STATIC_PATHS = ['', 'about'];
 
 export const GET: APIRoute = async ({ site, url }) => {
   const base = (site ?? new URL(url.origin)).toString().replace(/\/$/, '');
-  const db = await getDb(getDbConfig());
-  // Published only, on both queries — a draft competition or photograph must not be
-  // discoverable through the sitemap after being deliberately kept off the site.
-  const [photos, competitions] = await Promise.all([
-    db
-      .collection<PhotoDoc>('photos')
-      .find({ status: 'published' }, { projection: { slug: 1, updatedAt: 1 } })
-      .toArray(),
-    listPublishedCompetitions(db),
-  ]);
 
-  const urls: { loc: string; lastmod?: Date }[] = [];
+  const urls: string[] = [];
   for (const locale of LOCALES) {
     for (const path of STATIC_PATHS) {
-      urls.push({ loc: `${base}/${locale}/${path}`.replace(/\/$/, '/') });
-    }
-    for (const competition of competitions) {
-      urls.push({ loc: `${base}/${locale}/competitions/${competition.slug}`, lastmod: competition.updatedAt });
-    }
-    // Photograph URLs stay under /gallery/<slug> regardless of competition, so moving a
-    // photograph between events never changes its canonical address.
-    for (const photo of photos) {
-      urls.push({ loc: `${base}/${locale}/gallery/${photo.slug}`, lastmod: photo.updatedAt });
+      urls.push(`${base}/${locale}/${path}`.replace(/\/$/, '/'));
     }
   }
 
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls
-  .map(
-    (u) => `  <url>
-    <loc>${u.loc}</loc>${u.lastmod ? `\n    <lastmod>${new Date(u.lastmod).toISOString()}</lastmod>` : ''}
-  </url>`,
-  )
-  .join('\n')}
+${urls.map((loc) => `  <url>\n    <loc>${loc}</loc>\n  </url>`).join('\n')}
 </urlset>
 `;
 

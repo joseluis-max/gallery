@@ -21,8 +21,6 @@ import {
   MAILGUN_FROM,
   MONGODB_DB_NAME,
   MONGODB_URI,
-  PAYPHONE_STORE_ID,
-  PAYPHONE_TOKEN,
   STORAGE_DRIVER,
 } from 'astro:env/server';
 // `client`-context vars are also readable from server code (they're a subset exposed
@@ -44,9 +42,9 @@ export const LOCAL_UPLOAD_ROUTE = '/api/admin/upload';
 /** Prefix `src/pages/local-public/[...key].ts` serves derivatives from. */
 export const LOCAL_PUBLIC_ROUTE = '/local-public';
 
-/** Mail is sent inline on the Payphone return leg, where a hung request would leave the
- *  buyer staring at a spinner instead of their receipt. Ten seconds is far longer than
- *  Mailgun's API normally takes and still short enough that a buyer never waits on it. */
+/** Mail is sent inline — notably when an admin approves a transfer, where a hung request
+ *  would leave the Approve button spinning. Ten seconds is far longer than Mailgun's API
+ *  normally takes and still short enough that nobody waits on it. */
 const MAILGUN_TIMEOUT_MS = 10_000;
 
 export function getStorageDriver(): StorageDriver {
@@ -126,20 +124,6 @@ export function createEmailer(): EmailProvider {
     baseUrl: MAILGUN_BASE_URL,
     timeoutMs: MAILGUN_TIMEOUT_MS,
   });
-}
-
-/**
- * Payphone's credentials. The token is a `secret` astro:env var, but note that it does
- * legitimately reach the browser: the Cajita widget takes it as configuration. Payphone's
- * mitigation is that a store's widget only runs on the domain registered in their console,
- * so a token lifted from the page HTML is not usable from anywhere else.
- *
- * What that domain lock does NOT cover is the confirm endpoint, which the same token
- * authorizes and which is terminal — see `newClientTransactionId` in lib/payphone.ts for
- * why the attempt ids carry 64 bits of entropy.
- */
-export function getPayphoneConfig() {
-  return { token: PAYPHONE_TOKEN, storeId: PAYPHONE_STORE_ID };
 }
 
 export function getDownloadConfig() {

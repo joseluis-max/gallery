@@ -196,7 +196,7 @@ const revenueDelta = dashboard ? percentChange(dashboard.kpis.revenueThisMonthCe
         <div class="mt-5 grid gap-3 md:grid-cols-2">
           {dashboard.transfersInReview > 0 && (
             <a
-              href="/admin/transfers"
+              href="/admin/orders?tab=review"
               class="panel flex items-center gap-3 border-accent/40 bg-accent-wash p-3.5 transition-transform hover:-translate-y-px"
             >
               <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">

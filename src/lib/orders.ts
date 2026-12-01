@@ -26,25 +26,29 @@ export interface OrderHistoryEntry {
   note?: string;
 }
 
-/** How the money arrived. Absent on orders paid before there was more than one way, which
- *  were all Payphone — readers should treat `undefined` as `'payphone'` rather than
- *  back-filling, since nothing about those orders is in doubt. */
+/** How the money arrived. `'transfer'` is the only way to pay now; `'payphone'` (a card
+ *  gateway) was removed, and stays in the type because orders paid that way are still in the
+ *  database and still have to be displayed.
+ *
+ *  Absent on orders paid before there was more than one way, which were all Payphone —
+ *  readers should treat `undefined` as `'payphone'` rather than back-filling, since nothing
+ *  about those orders is in doubt. */
 export type PaymentMethod = 'payphone' | 'transfer';
 
 /**
- * What the gateway said when it approved the payment. Display and support data only —
+ * What was recorded when the payment was accepted. Display and support data only —
  * nothing in here is ever re-read to decide entitlement. `status` is what decides that,
  * and `consumeDownloadToken` is the only thing that reads it.
  *
- * Replaces `stripePaymentIntentId`, which was the same idea in one provider's vocabulary.
- * `document` is the buyer's cédula/RUC: the Cajita collects it, issuing an SRI factura
- * needs it, and it cannot be obtained again afterwards.
+ * A bank transfer has no gateway to answer, so `transactionId` carries our own review id
+ * and `reference` carries whatever the buyer said their transfer was called.
  *
- * A bank transfer fills in far less of this — there is no gateway to answer, so
- * `transactionId` carries our own review id and `reference` carries whatever the buyer
- * said their transfer was called. The card fields simply stay absent, which is why every
- * one of them is optional and why the admin panel renders whatever is present rather than
- * a fixed set of rows.
+ * The card fields (`authorizationCode`, `cardBrand`, `lastDigits`, `document`) were filled
+ * in by the Payphone gateway, which is gone; they are read-only history on the orders paid
+ * that way, which is why every one of them is optional and why the admin panel renders
+ * whatever is present rather than a fixed set of rows. `document` is the buyer's cédula/RUC,
+ * which the gateway's widget collected and which issuing an SRI factura needs — it cannot be
+ * obtained again for those orders.
  */
 export interface OrderPayment {
   method?: PaymentMethod;
@@ -70,11 +74,10 @@ export interface OrderDoc {
   totalCents: number;
   currency: 'usd';
   status: OrderStatus;
-  /** Set once, when payment is confirmed. Deliberately not a reference to the payment
-   *  *attempt*: a buyer who cancels and retries produces several attempts against one
-   *  order, so a single field here could only ever hold "the latest", which reads like
-   *  "the" transaction and isn't. That 1:N relationship lives in
-   *  `payphoneTransactions.orderId` instead. */
+  /** Set once, when payment is confirmed. Deliberately not a reference to a *submission*:
+   *  a buyer whose receipt is refused uploads another, so one order can have several, and a
+   *  single field here could only ever hold "the latest", which reads like "the" payment and
+   *  isn't. That 1:N relationship lives in `bankTransfers.orderId` instead. */
   payment?: OrderPayment;
   customer: { email: string; name?: string };
   history: OrderHistoryEntry[];
@@ -86,32 +89,30 @@ export interface NewOrderInput {
   items: OrderItem[];
   subtotalCents: number;
   totalCents: number;
-  /** Present when a signed-in account placed the order — this is the only way an order
-   *  is ever bound to a user. */
-  user?: { id: ObjectId; email: string; name?: string };
+  /** The account placing the order. Required: buying needs an account, and this is the only
+   *  way an order is ever bound to a user. (Orders placed before accounts were required have
+   *  no `userId`, and `canViewOrder` still serves them by their order id.) */
+  user: { id: ObjectId; email: string; name?: string };
 }
 
 /**
- * The order exists before any payment attempt does — the checkout page needs an order id
- * to build a transaction id from, and to have something to attach a failed attempt to.
+ * The order exists before any receipt does — the checkout page needs an order id to show as
+ * the transfer's concept, and to have something to attach the buyer's comprobante to.
  *
- * A signed-in buyer's account email is seeded here. A guest's is collected on the checkout
- * page before the widget will initialise, because Payphone (unlike Stripe's hosted form)
- * does not guarantee an email comes back with the payment — and that address is where the
- * download links go, which is the entire deliverable of the purchase. `markOrderPaid`
- * still overwrites it if the gateway reports a different one.
+ * The account's email is seeded here, and it is where the download links go — the entire
+ * deliverable of the purchase. The buyer can correct it when they upload their receipt.
  */
 export async function createPendingOrder(db: Db, input: NewOrderInput): Promise<OrderDoc> {
   const now = new Date();
   const doc: Omit<OrderDoc, '_id'> = {
-    ...(input.user ? { userId: input.user.id } : {}),
+    userId: input.user.id,
     kind: 'purchase',
     items: input.items,
     subtotalCents: input.subtotalCents,
     totalCents: input.totalCents,
     currency: 'usd',
     status: 'pending',
-    customer: input.user ? { email: input.user.email, name: input.user.name } : { email: '' },
+    customer: { email: input.user.email, name: input.user.name },
     history: [{ status: 'pending', at: now, actor: 'system', note: 'Order created, awaiting payment' }],
     createdAt: now,
     updatedAt: now,
@@ -167,8 +168,8 @@ export async function findFreeClaim(db: Db, userId: ObjectId, photoId: ObjectId)
 
 /**
  * Atomically flips a pending order to paid — the `status: 'pending'` filter guard means a
- * second confirmation attempt (already handled by the claim in lib/payments.ts, but
- * defense in depth) can never double-process the same order.
+ * double-clicked Approve, or two admins approving at once, can never double-process the
+ * same order.
  */
 export interface MarkOrderPaidParams {
   orderId: ObjectId;
@@ -178,7 +179,6 @@ export interface MarkOrderPaidParams {
    *  which is what happened to `'stripe-webhook'`, hard-coded here until it was no longer
    *  the only path that marked an order paid. */
   actor: string;
-  customer?: { email: string; name?: string };
 }
 
 export async function markOrderPaid(db: Db, params: MarkOrderPaidParams): Promise<OrderDoc | null> {
@@ -190,7 +190,6 @@ export async function markOrderPaid(db: Db, params: MarkOrderPaidParams): Promis
         status: 'paid',
         payment: params.payment,
         updatedAt: now,
-        ...(params.customer ? { customer: params.customer } : {}),
       },
       $push: { history: { status: 'paid', at: now, actor: params.actor, note: 'Payment confirmed' } },
     },

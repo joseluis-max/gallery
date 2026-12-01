@@ -38,7 +38,11 @@ const sessionUser = await Astro.session?.get('user');
 
 const cartCount = ((await Astro.session?.get('cart')) ?? []).length;
 
-const navCompetitions = await navCompetitionsPromise;
+// The competitions are for registered visitors, so a guest's header shows a plain link (which
+// lands on the sign-in page) rather than a dropdown of names. The promise is still awaited:
+// it never rejects, and this keeps it from being left dangling.
+const navCompetitionsLoaded = await navCompetitionsPromise;
+const navCompetitions = sessionUser ? navCompetitionsLoaded : [];
 
 const LOCALES = ['es', 'en'] as const;
 
@@ -124,20 +128,24 @@ const alternates = LOCALES.map((locale) => ({
 
         {/* Desktop */}
         <nav class="hidden items-center gap-5 text-sm text-ink-muted md:flex" aria-label="Primary">
-          <details class="relative" data-nav-dropdown>
-            <summary class="cursor-pointer list-none hover:text-ink">{t.nav.competitions} ▾</summary>
-            <div class="panel absolute right-0 z-40 mt-2 w-64 bg-surface p-2 shadow-lg">
-              {navCompetitions.length === 0 && <p class="px-3 py-2 text-xs text-ink-muted">{t.competitions.empty}</p>}
-              {navCompetitions.map((competition) => (
-                <a href={`/${lang}/competitions/${competition.slug}`} class="block rounded-md px-3 py-2 hover:bg-border hover:text-ink">
-                  {competition.name[lang]}
+          {sessionUser ? (
+            <details class="relative" data-nav-dropdown>
+              <summary class="cursor-pointer list-none hover:text-ink">{t.nav.competitions} ▾</summary>
+              <div class="panel absolute right-0 z-40 mt-2 w-64 bg-surface p-2 shadow-lg">
+                {navCompetitions.length === 0 && <p class="px-3 py-2 text-xs text-ink-muted">{t.competitions.empty}</p>}
+                {navCompetitions.map((competition) => (
+                  <a href={`/${lang}/competitions/${competition.slug}`} class="block rounded-md px-3 py-2 hover:bg-border hover:text-ink">
+                    {competition.name[lang]}
+                  </a>
+                ))}
+                <a href={`/${lang}/competitions`} class="mt-1 block border-t border-border px-3 pb-1 pt-2 text-xs uppercase tracking-widest hover:text-ink">
+                  {t.nav.viewAll} &rarr;
                 </a>
-              ))}
-              <a href={`/${lang}/competitions`} class="mt-1 block border-t border-border px-3 pb-1 pt-2 text-xs uppercase tracking-widest hover:text-ink">
-                {t.nav.viewAll} &rarr;
-              </a>
-            </div>
-          </details>
+              </div>
+            </details>
+          ) : (
+            <a href={`/${lang}/competitions`} class="transition-colors hover:text-ink">{t.nav.competitions}</a>
+          )}
 
           <a href={`/${lang}/portfolio`} class="transition-colors hover:text-ink">{t.nav.portfolio}</a>
           <a href={`/${lang}/about`} class="transition-colors hover:text-ink">{t.nav.about}</a>

@@ -13,7 +13,7 @@ orders, customers, analytics, and settings.
 - **Google Cloud Storage** (one bucket, via its S3-compatible API — `@aws-sdk/client-s3`
   + `@aws-sdk/s3-request-presigner`), or local disk in development, selected with
   `STORAGE_DRIVER`
-- **Payphone** (Cajita de Pagos widget — Ecuador's gateway; cards and the Payphone wallet)
+- **Bank transfer** (Banco Pichincha) — buyers upload a receipt, the photographer approves it by hand
 - **sharp** (image pipeline — CLI ingest and admin browser upload share the same code)
 - **zod 4** (Actions input, `astro:env` schema)
 - **vitest** (unit tests for the framework-independent `lib/` layer)
@@ -32,41 +32,39 @@ public page to an original: `StorageAdapter.publicUrl()` takes no bucket paramet
 hardcodes the public prefix, so it is not *possible* to construct a public URL for an
 original.
 
-After Payphone's confirmation succeeds, a short-lived (5-minute) presigned URL to the original is
+After the admin approves a bank transfer, a short-lived (5-minute) presigned URL to the original is
 minted on demand and bound to a single-use-limited, expiring download token — never a
 durable public link.
 
-## Why this integration has no webhook
+## Who can see the photographs
 
-Payphone does not provide one. That is a property of the gateway, not an omission here,
-and it makes the payment path structurally weaker than the Stripe integration it replaced.
-The difference is worth stating plainly so it is not rediscovered later as a defect:
+Photographs and competitions are for registered visitors. `requiresAccount()`
+(`src/lib/accessGate.ts`) names the gated areas — `/{es,en}/gallery`, `competitions`,
+`portfolio`, `collections` and `cart` — and the middleware sends anyone without a session
+to `/{lang}/account/login?next=<where they were going>`, which brings them back after they
+sign in or register. Checkout needs an account as well: `addToCart` and `checkout` refuse
+guests.
 
-| | Stripe (before) | Payphone (now) |
-|---|---|---|
-| How we learn a payment happened | Signed webhook, pushed, retried for days | The buyer's browser returns to `/api/payphone-confirm`, and we **pull** the truth back |
-| What proves it | HMAC signature over the payload | Nothing in the request. Only the confirm response we fetch ourselves |
-| Idempotency | Provider event id | An atomic claim on our own attempt ledger (`claimConfirm`) |
-| Buyer closes the tab | Webhook still arrives; the order fulfils | No confirm runs, and Payphone **auto-reverses the charge after 5 minutes** |
+Still public: the home page (a teaser with sign-in and register buttons where the featured
+photographs and competition covers would be), `about`, the account pages, the 404, and the
+order and checkout pages (an order link is its own credential, so orders placed before
+accounts were required stay reachable). The sitemap lists only the public pages. Gated
+responses carry `Cache-Control: private`, so a shared cache can never hand a signed-in
+render to a guest.
 
-Three consequences shape the code:
+Three limits, stated so they are not rediscovered as defects:
 
-1. **The `id` and `clientTransactionId` on the return URL are attacker-typeable.** The
-   confirm route therefore verifies that the gateway's own reported amount equals the
-   stored order total before anything is fulfilled. That check is the security boundary.
-2. **Confirm is terminal** — a second call errors rather than returning the same answer —
-   so `claimConfirm` grants exactly one request the right to make it, and a refresh or a
-   second tab redirects without touching Payphone.
-3. **Fulfilment has no retry safety net.** The confirm response is persisted *before* the
-   order is touched, so a crash mid-fulfilment leaves durable evidence rather than a silent
-   loss. The compensating control is the "payments needing attention" section on
-   `/admin/orders`, which lists approved payments whose order never went `paid`, and
-   confirms that started and never finished. It should always be empty.
-
-The failure mode where a buyer closes the tab is the common one, and it is *safe*: the
-reversal returns their money. The expensive one is a confirm that succeeded followed by a
-process death — the charge stands and is not reversed — which is exactly what the admin
-section exists to surface.
+1. **This gates pages, not image bytes.** Derivatives are world-readable objects under the
+   bucket's `public/` prefix (see below). A logged-out visitor is never shown their URLs,
+   but anyone who has one can fetch it. Gating the bytes themselves needs a proxy or signed
+   URLs — a change to the delivery model, and a cost to the image performance work, so it
+   is deliberately not done here.
+2. **The gate trusts the session snapshot**, not a fresh database read, like the rest of the
+   public site: a disabled account keeps view access until its session expires. The admin
+   routes still re-read the database on every request.
+3. **Shared links preview as the sign-in page.** A photograph or competition URL pasted into
+   a chat or a search result has no Open Graph image or description, because the crawler is
+   a guest.
 
 The separation between the two prefixes is a **per-object `public-read` ACL** on
 derivatives — the bucket itself grants the public nothing. (GCS forbids IAM conditions
@@ -92,12 +90,16 @@ pipeline uses, so the two can't drift; density and opacity live in
 `src/lib/watermarkOverlay.ts` (`DEFAULT_OVERLAY_OPACITY`, currently `0.28`) and in the
 component's `TILE_PX`.
 
-## The second payment method: direct bank transfer
+## Payment: direct bank transfer
 
-Not every buyer in Ecuador wants to hand a card to a widget, and Payphone's per-transaction
-cost is real on a $2 photograph. So the checkout page offers a second route: transfer the
-money in your own banking app, upload the comprobante, and the photographer releases the
-downloads once he has seen the money arrive.
+Bank transfer is the only way to pay. The buyer transfers the money in their own banking
+app, uploads the comprobante, and the photographer releases the downloads once he has seen
+the money arrive.
+
+(The shop used to take cards through Payphone as well. That code, its environment
+variables and its deploy secret are gone. Orders that were paid that way are kept and still
+display, labelled "Payphone (legacy)", and the old `payphoneTransactions` collection is left
+untouched in Mongo — nothing reads or writes it.)
 
 **The account buyers are shown** lives in `BANK_ACCOUNT` in `src/lib/bankTransfer.ts` —
 Banco Pichincha, cuenta de ahorro transaccional `2208996600`, José Luis Valdiviezo Peña,
@@ -110,19 +112,18 @@ The flow, and what is authoritative at each step:
 
 | Step | Where | What it proves |
 |---|---|---|
-| Buyer picks "transferencia bancaria" | `/[lang]/checkout/[orderId]` → `/transfer` | Nothing. It's a link |
+| Signed-in buyer checks out | `actions.checkout` → `/[lang]/checkout/[orderId]` | Nothing. It creates a `pending` order |
 | Buyer transfers in their bank app | Outside this system entirely | — |
 | Buyer uploads a receipt | `actions.transfer.submitReceipt` | Nothing. A screenshot is not evidence |
-| **Admin approves** | `/admin/orders/[id]` | **This is the entire authorization** |
-| Order is paid, tokens minted, links emailed | `fulfilOrder` | Same code the card path runs |
+| **Admin approves** | `/admin/orders` (Review drawer) or `/admin/orders/[id]` | **This is the entire authorization** |
+| Order is paid, tokens minted, links emailed | `fulfilOrder` | The only fulfilment code there is |
 
 Five things about that are deliberate:
 
-1. **The transfer page is its own route, not a tab.** `checkout/[orderId].astro` documents
-   three obligations it carries for Payphone — the token in the HTML, a permissive
-   `Referrer-Policy`, and a payment attempt written before the widget may render. A buyer
-   paying by transfer should trip none of them, and in particular should not leave an
-   unconfirmed Payphone attempt behind for every visit.
+1. **The checkout page is the transfer page.** There is no method to choose, so there is
+   nothing to click through: the order summary, the account details and the receipt form
+   are one screen. `/checkout/[orderId]/transfer` is a 301 to it, so a link in an old email
+   still lands somewhere.
 2. **Receipts go through the app, not a presigned PUT.** The admin upload path hands the
    browser a presigned URL because a 25MB original has no business transiting the app
    server; a receipt is a few hundred KB, and presigning would mean minting a bucket-write
@@ -133,10 +134,9 @@ Five things about that are deliberate:
    `/api/admin/transfer-receipt/[id]`, which re-reads the admin from the database rather
    than trusting the session's `role`. That route is under `/api/`, so the middleware's
    blanket `/admin/*` page guard does **not** cover it; its own check is the only guard.
-4. **Fulfilment is shared, not reimplemented.** `src/lib/fulfilment.ts` holds
-   markOrderPaid → mint tokens → email, and both the Payphone return leg and the admin
-   approval call it. An approved transfer delivers exactly what a card payment delivers,
-   by construction rather than by two code paths agreeing.
+4. **Fulfilment is one implementation.** `src/lib/fulfilment.ts` holds
+   markOrderPaid → mint tokens → email, and the admin approval is its only caller (the
+   upload and ingest paths share the image pipeline, not this).
 5. **Approve is idempotent; reject is atomic.** Approval fulfils first and closes the
    review second, because `markOrderPaid` is the atomic gate — a double-click or a crash
    between the two steps cannot mint a second set of tokens, and a re-click simply tidies
@@ -146,30 +146,45 @@ Five things about that are deliberate:
 
 The buyer is emailed twice on this path — once when the receipt lands ("we have it, we're
 checking"), once when it is approved (the ordinary receipt with download links) or rejected
-(with the reason the admin typed, which is required for exactly that purpose). A guest's
-order URL is their only durable way back, which is why the first email exists at all even
-though it delivers nothing.
-
-**Where to watch it:** `/admin/transfers` is the queue, defaulting to `in-review`;
-`/admin/orders` shows a banner when anything is waiting; the decision itself is on the
-order page, where the receipt sits beside the total and the customer. Every approval and
-rejection writes an `auditLog` entry naming the admin.
+(with the reason the admin typed, which is required for exactly that purpose). Orders from
+before accounts were required can belong to a guest, whose order URL is their only durable
+way back, which is why the first email exists at all even though it delivers nothing.
 
 **What this method does not have:** any automated verification. Nothing in the codebase
 reads a bank statement. If the photographer approves a receipt for a payment that never
 arrived, the files go out — the control is a human comparing an amount against Banco
 Pichincha, and the panel's job is only to put both numbers in front of him.
 
-**Verified when this shipped:** `pnpm test` (279 unit tests, including 22 new ones over
-`lib/bankTransfer.ts` and `lib/fulfilment.ts` — the receipt allowlist, the size cap, the
-"buyer's filename never reaches the storage key" property, the supersede-then-insert order,
-the `in-review` review claim, and that an already-paid order mints no second set of tokens
-and sends no second receipt), `pnpm check` (0 errors) and `pnpm build`. Routing and the
-guards were probed against a running dev server: a malformed order id 404s on both checkout
-routes, `/admin/transfers` renders the login page rather than any queue content when signed
-out, and `/api/admin/transfer-receipt/[id]` answers 401. **Not** exercised end to end
-against real data — no test order was pushed through upload → approve → download, because
-the only database configured here holds live orders.
+### The Orders panel
+
+`/admin/orders` is the whole back office for sales; `/admin/transfers` is now a redirect to
+its **Needs review** tab. The pieces:
+
+- **Tiles** — receipts waiting for review (the only accent-coloured one: somebody is
+  waiting on you), orders awaiting payment, paid today, and this month's revenue against
+  last month's (the same figure, from the same query shape, as the dashboard).
+- **Tabs with live counts** — All, Needs review, Awaiting payment, Paid, Free, plus
+  Cancelled / Refunded once an order actually has that status. "Paid" means money: the two
+  $0 free-claim orders every account gets live under **Free**, not in the revenue figures.
+- **Search, dates, sort, pagination** — search is regex-escaped and matches email, name,
+  photograph title, the full order id or the 8-character order number shown on screen.
+  Dates are **Ecuador time** (UTC−5, no DST), and the *To* date is the whole of that day.
+  Everything is in the address bar, so a filtered view can be bookmarked or shared; 25 rows
+  a page.
+- **Rows** show photograph thumbnails, a payment badge (receipt in review / awaiting
+  transfer / receipt rejected / bank transfer / Payphone legacy / free claim) and a status
+  pill. A row with a receipt waiting has a **Review** button that opens a drawer: the
+  receipt, the amount to expect in Banco Pichincha, the concept to look for, and Approve /
+  Reject — without leaving the list. The Approve/Reject wiring is one module
+  (`src/components/admin/transferReview.ts`) shared with the order page.
+- **Export CSV** honours every filter on screen, not just the first page, and neutralises
+  spreadsheet formulas in customer-typed fields.
+
+What merging the old Transfers queue into Orders gave up: a single list of *every* receipt
+ever submitted, including rejected and superseded ones. Those are still on each order's own
+page; the list shows only the newest receipt per order.
+
+Every approval and rejection writes an `auditLog` entry naming the admin.
 
 ## Getting started
 
@@ -236,9 +251,6 @@ See `.env.example` for the full list with inline comments. Summary:
 
   The bucket must grant the public nothing: derivatives are readable because of their
   own object ACL, which is what keeps `originals/` private in the same bucket.
-- `PAYPHONE_TOKEN`, `PAYPHONE_STORE_ID` — Payphone, from their Developer console. The
-  response URL (`/api/payphone-confirm`) and the authorized domain must be registered
-  there too; see `.env.example`.
 - `DOWNLOAD_TOKEN_TTL_DAYS` (default 7), `DOWNLOAD_TOKEN_MAX_USES` (default 5).
 - `EMAIL_DRIVER` — `mailgun` | `console` (default **`mailgun`**). `console` prints
   messages instead of sending them and is a development mode you opt into; it is not the
@@ -253,7 +265,7 @@ See `.env.example` for the full list with inline comments. Summary:
   `EMAIL_DRIVER`**, which is not a credential. `secret` is astro:env's only
   runtime-resolved level; anything `public` is inlined at `docker build`, where `.env`
   does not exist, so `--set-env-vars` at deploy time could never move it. That is the
-  exact failure `PAYPHONE_STORE_ID` already went through.
+  exact failure a since-removed variable once went through.
 
 There is deliberately **no admin credential in the environment**. `ADMIN_PASSWORD_HASH`
 used to live here; admin access is now a `users` document with `role: 'admin'`, created
@@ -294,7 +306,7 @@ it runs the real photos through the real image pipeline, writes the watermarked
 derivatives straight into `public/local-public/` (served by Astro itself, git-ignored),
 and upserts them into Mongo as `status: 'published'` — so the actual gallery, detail, and
 admin pages render against real content and a real database with zero cloud setup.
-Requires a real `MONGODB_URI`; touches neither GCS nor Payphone. Not part of the production
+Requires a real `MONGODB_URI`; doesn't touch GCS. Not part of the production
 ingest path — `pnpm ingest` (uploads to the bucket, defaults new photos to `draft`) is what actually publishes
 a shoot.
 
@@ -652,7 +664,7 @@ no client-side plotting code, nothing to hydrate:
 ## Verification performed in this build
 
 A real MongoDB Atlas cluster was connected and used for live verification later in the
-build (Google Cloud Storage and Payphone credentials remain unset — `.env` still
+build (Google Cloud Storage credentials remain unset — `.env` still
 satisfies `astro:env`'s startup validation only for those). What was actually verified:
 
 - **Live against real Atlas:** `pnpm run init-db` (collections/indexes created for real),
@@ -694,15 +706,13 @@ satisfies `astro:env`'s startup validation only for those). What was actually ve
   *non-sparse* index, so only one order could exist without a session id at a time. Since
   the order was inserted before the session id was attached, a second checkout starting in
   that window failed to insert — and any order that never got a session id would have
-  blocked all later ones permanently. It was fixed with `sparse: true`; the Payphone
-  migration then removed the field entirely and moved uniqueness to
-  `payphoneTransactions.clientTransactionId`, which is written by the same `insertOne` that
-  creates the document and therefore does not need to be sparse at all. The bug class is
-  designed out rather than patched. `init-db` still drops/recreates an index whose options
-  changed rather than erroring on the conflict.
+  blocked all later ones permanently. It was fixed with `sparse: true`, and the field was
+  later removed entirely (the payment gateway that followed Stripe tracked its attempts in a
+  collection of its own, which has since been removed too). `init-db` still drops/recreates
+  an index whose options changed rather than erroring on the conflict.
 - `pnpm build` and `pnpm check` — clean, including under Astro 7's stricter Rust
   compiler (unclosed tags are hard errors now).
-- `pnpm test` — 168 unit tests covering `lib/pricing.ts` (aspect tolerance, `maxPrintCm`
+- `pnpm test` — 418 unit tests, among them `lib/pricing.ts` (aspect tolerance, `maxPrintCm`
   rejection, paper multipliers, per-photo overrides, custom-size clamping),
   `lib/downloads.ts` (token generation/hashing, expiry/exhaustion, the atomic
   consume-token race guard), `lib/orders.ts` (the `status:'pending'` guard filter that
@@ -715,14 +725,10 @@ satisfies `astro:env`'s startup validation only for those). What was actually ve
   asserting the sideways fixture comes out correctly oriented and that watermark
   compositing visibly changes the expected pixel region), `lib/auth.ts` (password
   hash/verify, rate limiting), `lib/cart.ts`, `lib/slug.ts`, `lib/serialize.ts`, the
-  download-delivery API route's status-code mapping, `lib/payphone.ts` (the amount-split
-  identity swept across every total from $0.01 to $50, attempt-id uniqueness and length,
-  and that the confirm call reports every failure as a value rather than throwing),
-  `lib/payments.ts` (the exact atomic filter that serves as the confirm claim), the
-  Payphone confirm route (malformed params, unknown transaction, **an approved payment
-  whose amount does not match the order total**, decline, refresh and two-tab races making
-  no second gateway call, and that the confirm response is persisted even when fulfilment
-  throws), `lib/users.ts` (email normalization, password
+  download-delivery API route's status-code mapping, `lib/accessGate.ts` (which routes need
+  an account, and that the post-sign-in `?next=` target is always a same-site path),
+  `lib/adminOrders.ts` (the Orders panel's filter parsing, Ecuador-time date ranges, the
+  regex-escaped search, the payment badge and the CSV formula guard), `lib/users.ts` (email normalization, password
   policy, duplicate-key → `EMAIL_TAKEN`, that a disabled account fails authentication
   even with the right password, and that the session snapshot never carries the password
   hash), `lib/charts.ts` (tick rounding, the all-zero and single-point axes, mark
@@ -737,9 +743,7 @@ satisfies `astro:env`'s startup validation only for those). What was actually ve
 - Live dev-server smoke test: theme toggle persists with no flash across reloads and
   `<ClientRouter />` navigations; unsupported-locale routes (e.g. `/fr/...`) 404 via
   middleware; the root `/` → `/es/` redirect works; `prefers-reduced-motion` styling
-  loads correctly; the Payphone confirm route correctly rejects requests with missing or
-  malformed parameters, and an unknown transaction id, without ever calling the gateway
-  (no live Payphone account needed for either); the full admin sign-in flow (unauthenticated → form → submit → session set → guarded
+  loads correctly; the full admin sign-in flow (unauthenticated → form → submit → session set → guarded
   pages recognize the session → logout) was exercised live end-to-end.
 
 ### Verified live against `gs://valdiviezo-gallery`
@@ -761,29 +765,26 @@ error page, the admin catalog and public gallery both rendered
 `storage.googleapis.com/valdiviezo-gallery/public/...` URLs, and deleting the photo
 removed all three objects from the bucket. `pnpm verify-storage` passes end to end.
 
-### Deferred — needs real Payphone credentials, not part of this session
+### Deferred — needs real credentials, not part of this session
 
-Once real Payphone values are in `.env`, **and** the response URL and authorized domain are
-registered in the Payphone Developer console:
+Once real storage and mail credentials are in `.env`:
 
 - [ ] A real (non-dry-run) `pnpm ingest`, uploading to the real bucket.
 - [ ] Cart/checkout pages against real seeded data (gallery/detail/admin already verified
       live — see above).
-- [ ] Payphone checkout end to end: the Cajita renders with amounts that sum to the
-      total, paying as a guest flips the order to `paid`, a download token is minted per
-      item, and the receipt carries the links.
-- [ ] **Refreshing the confirm URL mints no second token, sends no second email, and makes
-      no second call to Payphone** — confirm is terminal, so this is the one that matters.
+- [ ] Bank-transfer checkout end to end: sign in, check out, upload a receipt, approve it
+      from the Review drawer on `/admin/orders`, and confirm the order flips to `paid`, a
+      download token is minted per item, and the receipt carries the links.
+- [ ] **Approving twice mints no second token and sends no second email** — double-click
+      Approve, and approve the same receipt from two tabs. `markOrderPaid` is the gate.
 - [ ] The receipt email actually arrives, in the locale the buyer paid in, with **absolute**
       download links that work from the inbox — and the order page's own Download buttons
       deliver the same files. Run `pnpm verify-email` first: it isolates a Mailgun
       misconfiguration from a fulfilment bug.
-- [ ] A hand-crafted `/api/payphone-confirm?id=999&clientTransactionId=<valid>` leaves the
-      order `pending` and returns `?payment=unconfirmed`.
-- [ ] A checkout page left open past 10 minutes shows the expired state, and "start again"
-      mints a fresh attempt.
-- [ ] Abandoning at the Payphone step leaves the order `pending`, surfaces the attempt in
-      the admin reconciliation section, and the charge reverses at T+5min.
+- [ ] Rejecting a receipt emails the buyer the reason, leaves the order `pending`, and lets
+      them upload another.
+- [ ] A checkout abandoned before any receipt is uploaded stays `pending` and shows under
+      "Awaiting payment" on `/admin/orders`.
 - [ ] Confirm an expired/over-used download token 403s, and that hitting the order
       success URL without ever paying leaves the order `pending`.
 - [ ] Admin: upload a full shoot (80+ full-resolution A7III frames, ~1GB) through
@@ -893,7 +894,7 @@ stating:
   `SERVICE-HASH-ue.a.run.app` form rather than the deterministic
   `SERVICE-PROJECTNUMBER.REGION.run.app` one.
 - **Secrets come from Secret Manager**, mounted as environment variables by the revision
-  (`mongodb-uri`, `gcs-access-key-id`, `gcs-secret-access-key`, `payphone-token`,
+  (`mongodb-uri`, `gcs-access-key-id`, `gcs-secret-access-key`,
   `mailgun-api-key`). Nothing secret is in the image, in `cloudbuild.yaml`, or in
   the revision's plain config. `.dockerignore` excludes `.env` from the build context.
 
@@ -944,13 +945,10 @@ That is Atlas rejecting an unlisted source IP at the TLS layer. Two ways to fix 
 
 ### Still to do before this is a public storefront
 
-- [ ] A real `payphone-token` secret and `PAYPHONE_STORE_ID` env var (both currently hold
-      placeholders, so checkout will fail), with the response URL registered in Payphone
-      Developer as `https://<service-url>/api/payphone-confirm` and the service's domain
-      added as the store's authorized domain.
-- [ ] Confirm Payphone's **minimum transaction amount** with the account rep and encode it
-      as `PAYPHONE_MIN_AMOUNT_CENTS` — a single-photo order is legitimately $1.20–$2.00, so
-      a $1 or $2 floor would reject real orders.
+- [ ] Delete the `payphone-token` secret from Secret Manager (`gcloud secrets delete
+      payphone-token`) and the `PAYPHONE_STORE_ID` env var from the Cloud Run service —
+      Payphone is gone and nothing reads either any more. (Left for you to do: they are
+      your project's secrets.)
 - [ ] A verified Mailgun sending domain, a `mailgun-api-key` secret in Secret Manager
       (with `secretAccessor` granted to the service account), and `_MAILGUN_DOMAIN` filled
       in at the top of `cloudbuild.yaml`. A Mailgun **sandbox** domain only delivers to
@@ -965,6 +963,5 @@ That is Atlas rejecting an unlisted source IP at the TLS layer. Two ways to fix 
 `output: 'server'` + `@astrojs/node` standalone, so the `Dockerfile` here works anywhere
 that runs a container (Fly.io, Railway, Render, a plain VPS). Set the environment
 variables from `.env.example` on the host, remembering that `PUBLIC_SITE_URL` is a build
-argument rather than a runtime variable, and register `https://<your-domain>/api/payphone-confirm`
-as the response URL (plus the domain itself as authorized) in Payphone Developer once deployed. The Mongo-backed session store
+argument rather than a runtime variable. The Mongo-backed session store
 is what makes more than one instance safe; keep it whatever the host.

@@ -38,13 +38,10 @@ ENV PUBLIC_SITE_URL=$PUBLIC_SITE_URL
 # rather than at build time — but MONGODB_URI is read by the config module, so give the
 # build a syntactically valid placeholder. Nothing connects during a build.
 ENV MONGODB_URI=mongodb://placeholder-not-used-at-build-time:27017
-# No PAYPHONE_STORE_ID here, deliberately. It used to be declared `access: 'public'` and
-# given a placeholder at this line — but public values are INLINED into the built output,
-# so the placeholder was what every production request actually sent to Payphone, and
-# cloudbuild.yaml's --set-env-vars was inert against a literal already compiled into the
-# bundle. It is `access: 'secret'` now (astro.config.mjs), which is resolved at runtime and
-# therefore must NOT be defined here: a build-stage value would be the thing that hides the
-# same class of bug next time.
+# Nothing `access: 'secret'` (see astro.config.mjs) is defined here, deliberately. Those are
+# resolved at container start, whereas astro:env INLINES every `public` value into the built
+# output at this step — so a build-stage value for a runtime variable would be the thing
+# that hides a missing or wrong one in production.
 RUN pnpm run build
 
 # Ship only what the server needs: no source, no dev dependencies, no build toolchain.

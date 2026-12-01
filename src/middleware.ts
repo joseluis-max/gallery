@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import type { APIContext, MiddlewareNext } from 'astro';
 import { middleware as createI18nMiddleware } from 'astro:i18n';
+import { loginRedirectFor, requiresAccount } from './lib/accessGate';
 import { compressHtmlResponse } from './lib/compress';
 import { getDbConfig, getPublicSiteUrl } from './lib/config';
 import { isForbiddenCrossOriginRequest } from './lib/csrf';
@@ -127,12 +128,34 @@ async function handleRequest(context: APIContext, next: MiddlewareNext): Promise
     return new Response('Not found', { status: 404 });
   }
 
+  // The photographs and competitions are for registered visitors. Checked before anything
+  // below does work for the page, so an anonymous request costs one session read and a
+  // redirect — no queries. The cookie snapshot is trusted here rather than re-read from the
+  // database (unlike /admin): this is a "have you registered" gate, not a privilege check,
+  // and BaseLayout already reads the same session on every page. The page itself is not
+  // rendered at all for a guest, which is what keeps a photograph's URL out of the HTML
+  // — but it cannot hide the image objects, which live in a world-readable storage prefix.
+  const gated = requiresAccount(pathname);
+  if (gated && !(await context.session?.get('user'))) {
+    // The locale comes from the path, not `params`: `requiresAccount` has just confirmed the
+    // first segment is a supported one, and `params.lang` is absent when no route matched.
+    const redirect = context.redirect(loginRedirectFor(context.url, pathname.split('/')[1]), 302);
+    // The same `private` the rendered page gets below: a guest's redirect must not be replayed
+    // to a signed-in visitor by a shared cache either.
+    redirect.headers.set('Cache-Control', 'private');
+    return redirect;
+  }
+
   // Start the header's competitions query now, before the page renders. Astro runs a page's
   // frontmatter to completion before its layout's even begins, so left to BaseLayout this
   // query would queue behind every one of the page's own — one more full round trip to
   // Mongo on each navigation. Only for public page GETs (the `[lang]` routes): the cart
   // toggles, `/_actions/*`, API routes and image requests all pass through here too and
   // must not each pay a query for a header they never render.
+  //
+  // Started before — not after — the session is known, on purpose: waiting for the session
+  // would queue this behind it for every signed-in visitor. A guest simply never reads the
+  // result (BaseLayout shows them a plain link), and the promise cannot reject.
   if (request.method === 'GET' && 'lang' in context.params) {
     context.locals.navCompetitions = loadNavCompetitions();
   }
@@ -142,7 +165,13 @@ async function handleRequest(context: APIContext, next: MiddlewareNext): Promise
   // always either redirects/404s or delegates to `next()` — the fallback to `next()` is
   // just to satisfy that broader type, not a real runtime path.
   const result = await i18nMiddleware(context, next);
-  return result instanceof Response ? result : next();
+  const response = result instanceof Response ? result : await next();
+
+  // A gated page is a per-visitor render. `private` stops any shared cache (a CDN is on the
+  // README's list) from handing a signed-in render to a guest, and — unlike `no-store` —
+  // leaves the browser's back/forward cache alone.
+  if (gated) response.headers.set('Cache-Control', 'private');
+  return response;
 }
 
 // Outermost, so it sees whatever the chain above produced — a rendered page, a rewrite to

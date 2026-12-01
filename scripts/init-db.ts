@@ -54,8 +54,12 @@ async function main() {
   // `stripeEvents` is deliberately NOT created any more, and deliberately NOT dropped
   // either: this script is documented as safe to re-run and is additive apart from index
   // drops, so removing a collection that may hold data is a different class of action.
-  // Drop it by hand once the Payphone switch is verified in production.
-  await ensureCollection(db, 'payphoneTransactions');
+  // Drop it by hand once you are sure nothing still needs it.
+  //
+  // The same goes for `payphoneTransactions`: Payphone was removed (bank transfer is the only
+  // payment method), so nothing creates or reads that collection any more, but it is the
+  // evidence behind every order paid by card before then. It, and the indexes it already has,
+  // are left exactly as they are.
   await ensureCollection(db, 'bankTransfers');
   await ensureCollection(db, 'settings');
   await ensureCollection(db, 'auditLog');
@@ -84,10 +88,9 @@ async function main() {
   await db.collection('competitions').createIndex({ slug: 1 }, { unique: true });
   await db.collection('competitions').createIndex({ status: 1, date: -1 });
 
-  // The old sparse-unique `orders.stripeSessionId` index is gone rather than renamed. Its
-  // uniqueness constraint moved to payphoneTransactions.clientTransactionId below, where
-  // it does not need to be sparse — see the comment there. `.catch` because it is already
-  // gone on every run after the first, and on a database that never had it.
+  // The old sparse-unique `orders.stripeSessionId` index is gone rather than renamed (its job
+  // went to the Payphone ledger, which has since been removed too). `.catch` because it is
+  // already gone on every run after the first, and on a database that never had it.
   await db
     .collection('orders')
     .dropIndex('stripeSessionId_1')
@@ -118,25 +121,12 @@ async function main() {
   await db.collection('downloadTokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await db.collection('downloadTokens').createIndex({ orderId: 1 });
 
-  // Unique but NOT sparse, unlike the orders.stripeSessionId index this replaces. The
-  // clientTransactionId is written by the same insertOne that creates the document, so the
-  // "inserted before the id exists" window that forced `sparse: true` — and that made a
-  // never-attached order block every later one — cannot occur here at all. The bug class is
-  // designed out rather than carried forward.
-  await ensureIndex(db, 'payphoneTransactions', { clientTransactionId: 1 }, { unique: true });
-  await db.collection('payphoneTransactions').createIndex({ orderId: 1 });
-  // The admin reconciliation view scans by age. No TTL anywhere on this collection: an
-  // attempt with no recorded confirm is exactly what that view needs to see, and these
-  // documents are payment evidence.
-  await db.collection('payphoneTransactions').createIndex({ createdAt: -1 });
-
   // Bank transfers. `{status, submittedAt}` serves the admin queue, which is almost always
   // "in-review, newest first"; `{orderId, submittedAt}` serves the buyer's order page and
   // the per-order history on the admin order page.
   //
-  // No TTL here either, and for the same reason as payphoneTransactions: these documents
-  // are the evidence behind a payment somebody approved by hand, and the receipt they
-  // point at outlives any question anyone is likely to ask about it.
+  // No TTL here: these documents are the evidence behind a payment somebody approved by
+  // hand, and the receipt they point at outlives any question anyone is likely to ask about it.
   await ensureIndex(db, 'bankTransfers', { status: 1, submittedAt: -1 });
   await ensureIndex(db, 'bankTransfers', { orderId: 1, submittedAt: -1 });
 
@@ -205,7 +195,7 @@ async function main() {
 
   // Migration: Stripe is gone. `stripePaymentIntentId` was the only Stripe field an order
   // still carried after payment, so it moves to the provider-neutral `payment.transactionId`;
-  // `stripeSessionId` was per-attempt bookkeeping that payphoneTransactions now owns, so it
+  // `stripeSessionId` was per-attempt bookkeeping that no longer has an owner, so it
   // is dropped outright. $rename silently no-ops on a missing source field, which is what
   // lets both operations share one pass. Idempotent — matches nothing after the first run.
   //

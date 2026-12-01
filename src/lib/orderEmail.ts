@@ -145,10 +145,9 @@ ${params.paragraphs
 /**
  * Sent the moment a comprobante is uploaded.
  *
- * A card payment resolves in seconds and the buyer never leaves the tab; a transfer waits
- * on a person, possibly overnight. For a *guest* — who has no account and whose only
- * durable route back is the order URL — this email is the difference between "waiting" and
- * "lost", which is why it exists even though it delivers nothing.
+ * A transfer waits on a person, possibly overnight, and the buyer has long since closed the
+ * tab. This email is their durable route back to the order page — the difference between
+ * "waiting" and "lost" — which is why it exists even though it delivers nothing.
  */
 export function buildTransferReceivedEmail(params: TransferEmailParams): Omit<EmailMessage, 'to'> {
   const t = getDictionary(params.lang).email;

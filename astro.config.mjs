@@ -97,31 +97,6 @@ export default defineConfig({
       GCS_SECRET_ACCESS_KEY: envField.string({ context: 'server', access: 'secret', optional: true }),
       GCS_BUCKET: envField.string({ context: 'server', access: 'secret', optional: true }),
 
-      // Payphone's bearer token, from the Payphone Developer console. It authorizes both
-      // the Cajita widget and the server-side confirm call.
-      //
-      // `server`/`secret` even though the widget needs it in the browser. The checkout
-      // page is server-rendered and hands it to the widget per request; making it a
-      // `client` var instead would inline it into the built output at build time, which
-      // means it lands in the container image (contradicting the deploy model where
-      // secrets arrive from Secret Manager at revision start), rotation becomes a rebuild,
-      // and it inherits the whole Dockerfile ARG / --build-arg apparatus PUBLIC_SITE_URL
-      // already needs. Server context also means astro:env refuses to resolve it from
-      // client code at all, so the exposure can only ever be one deliberate line in one
-      // .astro file rather than an accident of an import.
-      PAYPHONE_TOKEN: envField.string({ context: 'server', access: 'secret' }),
-      // Identifies the store, not a credential, and it reaches the browser in the widget
-      // config regardless — but it is `secret` rather than `public` because astro:env
-      // INLINES every public value into the built output. As a public var its value was
-      // frozen at `docker build`, where the real store id does not exist (.dockerignore
-      // excludes .env), so the image shipped the Dockerfile's placeholder and
-      // cloudbuild.yaml's --set-env-vars could not override it — Payphone answered every
-      // prepare call with 404 "La tienda asociada no existe". `secret` is astro:env's only
-      // runtime-resolved access level, so it is how "read this at container start" has to
-      // be spelled; MONGODB_DB_NAME and GCS_BUCKET above are the same shape, and neither
-      // of those is a credential either.
-      PAYPHONE_STORE_ID: envField.string({ context: 'server', access: 'secret' }),
-
       // No ADMIN_PASSWORD_HASH: admin access is a `users` document with role 'admin'
       // (see src/lib/users.ts and `pnpm create-admin`), so there is no admin credential
       // in the environment at all.
@@ -140,9 +115,10 @@ export default defineConfig({
       // cheerfully told the buyer to check their inbox. An unconfigured deployment now
       // throws on the first send instead.
       //
-      // `secret` for the runtime-resolution reason spelled out on PAYPHONE_STORE_ID below,
-      // not because a driver name is confidential: astro:env inlines every `public` value
-      // at build time, and .dockerignore keeps .env out of the image, so a public var here
+      // `secret` for a runtime-resolution reason, not because a driver name is
+      // confidential: `secret` is astro:env's only runtime-resolved level, and it inlines
+      // every `public` value at build time (MONGODB_DB_NAME and GCS_BUCKET above are the
+      // same shape), and .dockerignore keeps .env out of the image, so a public var here
       // would freeze to whatever `docker build` saw and cloudbuild.yaml's --set-env-vars
       // could never move it.
       EMAIL_DRIVER: envField.enum({ context: 'server', access: 'secret', values: ['console', 'mailgun'], default: 'mailgun' }),

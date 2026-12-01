@@ -759,8 +759,8 @@ export const admin = {
   /**
    * Accepts a bank transfer: the order becomes paid, tokens are minted, the receipt email
    * goes out. This is the *entire* authorization for that money — there is no gateway to
-   * ask — which is why it runs through `fulfilOrder`, the same code the Payphone return
-   * leg uses, rather than anything bespoke.
+   * ask — and it runs through `fulfilOrder`, the single implementation of "an order became
+   * paid", rather than anything bespoke.
    *
    * Ordering is deliberate and is explained in full on `closeTransferReview`: fulfil
    * first, close the review second. `markOrderPaid` is the atomic gate, so a double-click
@@ -790,9 +790,9 @@ export const admin = {
 
       const order = await getOrderById(db, transfer.orderId);
       if (!order) throw new ActionError({ code: 'NOT_FOUND', message: 'ORDER_NOT_FOUND' });
-      // `paid` is allowed through: the buyer may have paid by card in the meantime, or a
-      // previous approval may have died after fulfilling, and in both cases the right
-      // outcome is to close the review. A cancelled or refunded order is different —
+      // `paid` is allowed through: a previous approval may have died after fulfilling, or
+      // another receipt for the same order may already have been approved, and in both cases
+      // the right outcome is to close the review. A cancelled or refunded order is different —
       // approving it would mark the transfer accepted while delivering nothing at all.
       if (order.status !== 'pending' && order.status !== 'paid') {
         throw new ActionError({ code: 'CONFLICT', message: 'ORDER_NOT_PAYABLE' });
@@ -844,7 +844,7 @@ export const admin = {
    * The reason is required rather than optional because it is the entire content of the
    * email the buyer receives — "we could not verify your transfer" with nothing after it
    * leaves someone who paid correctly with no idea what to do next. The order stays
-   * `pending`, so they can upload a better receipt or pay by card instead.
+   * `pending`, so they can upload a better receipt.
    */
   rejectTransfer: defineAdminAction({
     accept: 'json',

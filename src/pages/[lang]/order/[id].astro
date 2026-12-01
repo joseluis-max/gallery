@@ -19,11 +19,9 @@ try {
   return new Response('Not found', { status: 404 });
 }
 
-// Deliberately reads order status from Mongo, never from the redirect that brought the
-// buyer here. That mattered under Stripe and it matters more under Payphone: the return
-// leg carries `id` and `clientTransactionId` in a query string anyone can type, and the
-// only authoritative statement about a payment is the confirm response the server pulled
-// back itself (see api/payphone-confirm.ts).
+// Order status is read from Mongo and nowhere else. A payment is only ever recorded by a
+// person approving a transfer in the admin panel (or by a free-download claim), so nothing in
+// the URL — and nothing the buyer's browser says — is a statement about whether it is paid.
 const db = await getDb(getDbConfig());
 const order = await getOrderById(db, orderId);
 
@@ -69,17 +67,10 @@ const emailNotice = order.customer.email
   ? t.order.emailedTo.replace('{count}', String(digitalItemCount)).replace('{email}', maskEmail(order.customer.email))
   : t.order.noEmail;
 
-// Reading `?payment=` is safe precisely because it only picks which *message* to show —
-// the order's actual status still comes from the database above. Anyone can put
-// `?payment=declined` on this URL and all they get is a sentence.
-const paymentParam = Astro.url.searchParams.get('payment');
-const paymentNotice = paymentParam === 'declined' ? t.order.declined : paymentParam === 'unconfirmed' ? t.order.unconfirmed : null;
-
-// A bank transfer leaves an order pending for hours while a person looks at a screenshot,
-// which is a state the Payphone-only version of this page had no way to express: "we're
-// waiting on payment confirmation" is misleading when the truth is "we have your receipt".
-// Only read for a pending order — once it is paid, how it was paid is on `order.payment`
-// and this query would answer a question nobody asked.
+// A bank transfer leaves an order pending for hours while a person looks at a screenshot, so
+// "pending" is really three different situations: no receipt yet, receipt waiting for review,
+// receipt refused. Only read for a pending order — once it is paid, how it was paid is on
+// `order.payment` and this query would answer a question nobody asked.
 const latestTransfer = order.status === 'pending' ? await findLatestTransferForOrder(db, order._id) : null;
 const transferInReview = latestTransfer?.status === 'in-review';
 const transferRejected = latestTransfer?.status === 'rejected';
@@ -91,20 +82,27 @@ const dateFmt = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', 
 /**
  * The three beats of an order, derived from what actually happened rather than stored.
  *
- * A card payment passes all three within seconds and this reads as a receipt; a transfer
- * sits on beat two for hours, which is the case the trail exists for — "we have your
- * receipt, nobody has looked at it yet" is a different thing from "waiting for payment",
- * and the page had no way to say either before.
+ * A transfer sits on beat two for hours, which is the case the trail exists for — "we have
+ * your receipt, nobody has looked at it yet" is a different thing from "waiting for payment".
  */
 const paidAt = order.history.find((entry) => entry.status === 'paid')?.at;
 const tracking = [
   { title: t.order.tracking.created, meta: dateFmt.format(new Date(order.createdAt)), done: true, now: false },
-  {
-    title: latestTransfer ? t.order.tracking.receiptUploaded : t.order.tracking.awaitingPayment,
-    meta: latestTransfer ? dateFmt.format(new Date(latestTransfer.submittedAt)) : t.order.tracking.noReceiptYet,
-    done: Boolean(latestTransfer) || order.status === 'paid',
-    now: transferInReview,
-  },
+  // A paid order skips the receipt wording altogether: `latestTransfer` is only looked up for a
+  // pending order, and an order paid by a long-gone card gateway never had a receipt at all.
+  order.status === 'paid'
+    ? {
+        title: t.order.tracking.paymentConfirmed,
+        meta: paidAt ? dateFmt.format(new Date(paidAt)) : '',
+        done: true,
+        now: false,
+      }
+    : {
+        title: latestTransfer ? t.order.tracking.receiptUploaded : t.order.tracking.awaitingPayment,
+        meta: latestTransfer ? dateFmt.format(new Date(latestTransfer.submittedAt)) : t.order.tracking.noReceiptYet,
+        done: Boolean(latestTransfer),
+        now: transferInReview,
+      },
   {
     title: transferRejected ? t.order.tracking.rejected : t.order.tracking.released,
     meta: paidAt ? dateFmt.format(new Date(paidAt)) : t.order.tracking.pendingRelease,
@@ -113,8 +111,10 @@ const tracking = [
   },
 ];
 
+// An order with a payment but no method predates bank transfers and was paid through Payphone,
+// which is no longer offered — the label is kept so those receipts still say how they were paid.
 const paymentMethodLabel =
-  order.payment?.method === 'transfer' ? t.order.methodTransfer : order.payment ? t.order.methodCard : null;
+  order.payment?.method === 'transfer' ? t.order.methodTransfer : order.payment ? t.order.methodPayphone : null;
 ---
 
 <BaseLayout title={`${lang === 'es' ? 'Pedido' : 'Order'} #${order._id.toString()} — José Valdiviezo`} lang={lang}>
@@ -134,17 +134,11 @@ const paymentMethodLabel =
       </span>
     </div>
 
-    {paymentNotice && <p class="panel mt-5 p-4 text-sm text-accent">{paymentNotice}</p>}
-
-    {/* One plate, four messages. A buyer coming back to this page should never have to
+    {/* One plate, three messages. A buyer coming back to this page should never have to
         work out which of them applies to them. */}
     {
       order.status === 'pending' && !transferInReview && !transferRejected && (
-        <p class="mt-5 text-sm text-ink-muted">
-          {lang === 'es'
-            ? 'Estamos esperando la confirmación del pago. Esta página se actualizará automáticamente una vez confirmado.'
-            : "We're waiting on payment confirmation. This page will reflect it once confirmed."}
-        </p>
+        <p class="mt-5 text-sm text-ink-muted">{t.order.awaitingReceipt}</p>
       )
     }
 
@@ -194,18 +188,14 @@ const paymentMethodLabel =
     {
       order.status === 'pending' && order.kind === 'purchase' && !transferInReview && (
         <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
-          {/* The recovery path for an abandoned payment. `data-astro-reload` is required,
-              not decorative: a soft navigation would not re-evaluate Payphone's CDN module,
-              so the widget on the other side would have nothing to render with. */}
-          <a href={`/${lang}/checkout/${order._id.toString()}`} data-astro-reload class="btn btn-primary px-6 py-3">
-            {t.order.completePayment}
+          {/* The way back to the bank details and the receipt form — for a buyer who left
+              before paying, and for one whose receipt was refused. */}
+          <a href={`/${lang}/checkout/${order._id.toString()}`} class="btn btn-primary px-6 py-3">
+            {transferRejected ? t.transfer.tryAgain : t.order.completePayment}
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12h13" />
               <path d="M13 6l6 6-6 6" />
             </svg>
-          </a>
-          <a href={`/${lang}/checkout/${order._id.toString()}/transfer`} class="text-sm underline transition-colors hover:text-accent">
-            {transferRejected ? t.transfer.tryAgain : t.transfer.payByTransfer}
           </a>
         </div>
       )

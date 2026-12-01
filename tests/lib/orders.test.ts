@@ -30,7 +30,9 @@ const sampleItems: OrderItem[] = [
 ];
 
 describe('createPendingOrder', () => {
-  it('inserts a pending order with an empty customer email and a history entry, and returns it with the inserted id', async () => {
+  const buyer = { id: new ObjectId(), email: 'buyer@example.com', name: 'Buyer' };
+
+  it('inserts a pending order bound to the buyer, with a history entry, and returns it with the inserted id', async () => {
     const insertedId = new ObjectId();
     const { db, ordersCollection } = makeMockDb({ insertOneResult: { insertedId } });
 
@@ -38,11 +40,13 @@ describe('createPendingOrder', () => {
       items: sampleItems,
       subtotalCents: 2000,
       totalCents: 2000,
+      user: buyer,
     });
 
     expect(order._id).toBe(insertedId);
     expect(order.status).toBe('pending');
-    expect(order.customer).toEqual({ email: '' });
+    expect(order.userId).toBe(buyer.id);
+    expect(order.customer).toEqual({ email: 'buyer@example.com', name: 'Buyer' });
     expect(order.history).toHaveLength(1);
     expect(order.history[0].status).toBe('pending');
     expect(order.totalCents).toBe(2000);
@@ -58,7 +62,7 @@ describe('createPendingOrder', () => {
   it('marks the order as a purchase, not a free claim', async () => {
     const { db, ordersCollection } = makeMockDb({ insertOneResult: { insertedId: new ObjectId() } });
 
-    const order = await createPendingOrder(db, { items: sampleItems, subtotalCents: 2000, totalCents: 2000 });
+    const order = await createPendingOrder(db, { items: sampleItems, subtotalCents: 2000, totalCents: 2000, user: buyer });
 
     expect(order.kind).toBe('purchase');
     expect(ordersCollection.insertOne.mock.calls[0][0].kind).toBe('purchase');
@@ -67,12 +71,12 @@ describe('createPendingOrder', () => {
 
 describe('markOrderPaid', () => {
   const orderId = new ObjectId();
-  const payment: OrderPayment = { transactionId: '23178284', authorizationCode: 'W23178284', cardBrand: 'Visa', lastDigits: '4242' };
+  const payment: OrderPayment = { method: 'transfer', transactionId: '65a1b2c3d4e5f60718293a4b', reference: '0012345' };
 
   it('filters on status: "pending" so an already-paid order can never be double-processed', async () => {
     const { db, ordersCollection } = makeMockDb({ findOneAndUpdateResult: { _id: orderId, status: 'paid' } });
 
-    await markOrderPaid(db, { orderId, payment, actor: 'payphone-confirm' });
+    await markOrderPaid(db, { orderId, payment, actor: 'admin:jose@example.com' });
 
     const [filter] = ordersCollection.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ _id: orderId, status: 'pending' });
@@ -80,14 +84,14 @@ describe('markOrderPaid', () => {
 
   it('returns null when the guard filter matches nothing (already paid, or nonexistent)', async () => {
     const { db } = makeMockDb({ findOneAndUpdateResult: null });
-    const result = await markOrderPaid(db, { orderId, payment, actor: 'payphone-confirm' });
+    const result = await markOrderPaid(db, { orderId, payment, actor: 'admin:jose@example.com' });
     expect(result).toBeNull();
   });
 
-  it('omits customer from the update when not provided', async () => {
+  it('sets status and payment in the update, and leaves the customer alone', async () => {
     const { db, ordersCollection } = makeMockDb({ findOneAndUpdateResult: { _id: orderId } });
 
-    await markOrderPaid(db, { orderId, payment, actor: 'payphone-confirm' });
+    await markOrderPaid(db, { orderId, payment, actor: 'admin:jose@example.com' });
 
     const [, update] = ordersCollection.findOneAndUpdate.mock.calls[0];
     expect(update.$set).not.toHaveProperty('customer');
@@ -95,21 +99,11 @@ describe('markOrderPaid', () => {
     expect(update.$set.payment).toEqual(payment);
   });
 
-  it('includes customer in the update when provided', async () => {
-    const { db, ordersCollection } = makeMockDb({ findOneAndUpdateResult: { _id: orderId } });
-    const customer = { email: 'buyer@example.com', name: 'Buyer' };
-
-    await markOrderPaid(db, { orderId, payment, actor: 'payphone-confirm', customer });
-
-    const [, update] = ordersCollection.findOneAndUpdate.mock.calls[0];
-    expect(update.$set.customer).toEqual(customer);
-  });
-
   // The actor is whatever the caller says it is. Asserted with two different values
   // because the behavioural claim is "it is not hard-coded" — pinning one string here is
   // how the previous version passed while being wrong for every non-webhook caller.
   it('attributes the "paid" history entry to the caller', async () => {
-    for (const actor of ['payphone-confirm', 'reconcile-script']) {
+    for (const actor of ['admin:jose@example.com', 'admin:ana@example.com']) {
       const { db, ordersCollection } = makeMockDb({ findOneAndUpdateResult: { _id: orderId } });
       await markOrderPaid(db, { orderId, payment, actor });
       const [, update] = ordersCollection.findOneAndUpdate.mock.calls[0];

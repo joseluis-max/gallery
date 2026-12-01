@@ -1,17 +1,15 @@
-// Direct bank transfer — the second way to pay, and the only one where a human decides
-// whether the money arrived.
+// Direct bank transfer — the way to pay, and one where a human decides whether the money
+// arrived.
 //
-// The shape mirrors lib/payments.ts deliberately: one document per submission, in its own
-// collection, holding this method's own vocabulary. Orders stay provider-neutral (see the
-// note at the top of lib/orders.ts), a buyer may submit more than once against a single
-// order, and the ledger is the durable evidence of what was uploaded and who reviewed it.
+// One document per submission, in its own collection, holding this method's own vocabulary.
+// Orders stay provider-neutral (see the note at the top of lib/orders.ts), a buyer may submit
+// more than once against a single order, and the ledger is the durable evidence of what was
+// uploaded and who reviewed it.
 //
-// What makes it different from the Payphone path is who is authoritative. There, the
-// gateway's confirm response is the only statement that can be trusted and the code
-// decides. Here there is no gateway at all: the buyer moves money in their bank's app and
-// uploads a screenshot, and nothing about that file proves anything. The admin's review IS
-// the authorization, so everything below exists to give that person the evidence, and to
-// make their decision exactly once.
+// Who is authoritative: there is no gateway at all. The buyer moves money in their bank's
+// app and uploads a screenshot, and nothing about that file proves anything. The admin's
+// review IS the authorization, so everything below exists to give that person the evidence,
+// and to make their decision exactly once.
 import type { Db, ObjectId } from 'mongodb';
 import type { Locale } from './i18n';
 
@@ -53,13 +51,12 @@ export interface TransferReceiptFile {
 export interface BankTransferDoc {
   _id: ObjectId;
   orderId: ObjectId;
-  /** The order total at submission time. Snapshotted for the same reason the Payphone
-   *  attempt snapshots its amount: the admin is comparing a bank statement against a
-   *  number, and it has to be the number the buyer was actually shown. */
+  /** The order total at submission time. Snapshotted because the admin is comparing a bank
+   *  statement against a number, and it has to be the number the buyer was actually shown. */
   amountCents: number;
   /** Which locale the buyer was using. The approval happens later, in an admin panel that
    *  has no locale of its own, so this is the only record of which language to write to
-   *  them in — the same job `lang` does on a Payphone attempt. */
+   *  them in. */
   lang: Locale;
   status: BankTransferStatus;
   /** Whatever the buyer typed to identify their transfer — the bank's document number,
