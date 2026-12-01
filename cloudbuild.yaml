@@ -20,15 +20,14 @@ substitutions:
   # confirmations — and therefore every download link — are sent through it. The API key is
   # NOT here; it lives in Secret Manager as mailgun-api-key.
   #
-  # NOTE: as of this writing replies.yupanasoftware.com does not resolve in public DNS —
-  # neither it nor its parent yupanasoftware.com has any record, so it cannot yet be a
-  # verified Mailgun domain and sends against it will be rejected. Deploying with it is
-  # safe (a failed send is caught and logged, and the order page serves the files
-  # regardless), but email stays dark until the domain is registered and verified.
-  _MAILGUN_DOMAIN: replies.yupanasoftware.com
+  # The domain must be verified in Mailgun and the key must belong to the same Mailgun
+  # account and region (the default US host; an EU domain needs MAILGUN_BASE_URL set and
+  # otherwise answers 401). A failed send is caught and logged and the order page serves the
+  # files regardless, so a misconfigured domain costs the email, not the purchase.
+  _MAILGUN_DOMAIN: yusofac.com
   # Optional From override. Must be an address on _MAILGUN_DOMAIN or Mailgun refuses the
   # message; empty means no-reply@<domain>.
-  _MAILGUN_FROM: ''
+  _MAILGUN_FROM: notificaciones@yusofac.com
 
 options:
   logging: CLOUD_LOGGING_ONLY
