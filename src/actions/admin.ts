@@ -420,6 +420,46 @@ export const admin = {
     },
   }),
 
+  /**
+   * Move a batch of photographs to a different competition (or to the portfolio).
+   * Same shape as setPhotosPublished: accepts up to BULK_PUBLISH_LIMIT ids, one call
+   * per batch. `competitionId: null` moves photographs to the portfolio.
+   */
+  movePhotos: defineAdminAction({
+    accept: 'json',
+    input: z.object({
+      photoIds: z.array(z.string().min(1)).min(1).max(BULK_PUBLISH_LIMIT),
+      /** The destination competition id, or null to move to the portfolio. */
+      competitionId: z.string().nullable(),
+    }),
+    handler: async (input, context) => {
+      const db = await getDb(getDbConfig());
+      const ids = input.photoIds.map((id) => new ObjectId(id));
+
+      let competitionObjectId: ObjectId | null = null;
+      if (input.competitionId) {
+        competitionObjectId = new ObjectId(input.competitionId);
+        if (!(await db.collection('competitions').findOne({ _id: competitionObjectId }))) {
+          throw new ActionError({ code: 'BAD_REQUEST', message: 'COMPETITION_NOT_FOUND' });
+        }
+      }
+
+      const result = await db
+        .collection<PhotoDoc>('photos')
+        .updateMany({ _id: { $in: ids } }, { $set: { competitionId: competitionObjectId, updatedAt: new Date() } });
+
+      await writeAuditLog(db, {
+        actor: await actorEmail(context),
+        action: 'photo.move.bulk',
+        targetType: 'photos',
+        targetId: `${result.modifiedCount} of ${ids.length}`,
+        after: { competitionId: input.competitionId, photoIds: input.photoIds },
+      });
+
+      return { selected: ids.length, changed: result.modifiedCount };
+    },
+  }),
+
   deletePhoto: defineAdminAction({
     accept: 'json',
     input: z.object({ photoId: z.string().min(1) }),
