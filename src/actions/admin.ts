@@ -454,6 +454,7 @@ export const admin = {
       location: z.string(),
       /** ISO date string from a native <input type="date">. */
       date: z.string().min(1),
+      freeDownload: z.boolean().optional(),
     }),
     handler: async (input, context) => {
       const db = await getDb(getDbConfig());
@@ -468,6 +469,7 @@ export const admin = {
         location: input.location,
         date: new Date(input.date),
         status: 'draft',
+        freeDownload: input.freeDownload ?? false,
         createdAt: now,
         updatedAt: now,
       };
@@ -494,6 +496,7 @@ export const admin = {
       location: z.string(),
       date: z.string().min(1),
       coverPhotoId: z.string().nullable().optional(),
+      freeDownload: z.boolean().optional(),
     }),
     handler: async (input, context) => {
       const db = await getDb(getDbConfig());
@@ -510,6 +513,10 @@ export const admin = {
         location: input.location,
         date: new Date(input.date),
         coverPhotoId: input.coverPhotoId ? new ObjectId(input.coverPhotoId) : undefined,
+        // Absent means "the checkbox wasn't on the page" (an older form), not "turn it
+        // off" — present-false is what turns it off, so a stale client can't silently
+        // re-price a live competition.
+        freeDownload: input.freeDownload ?? before.freeDownload ?? false,
         updatedAt: new Date(),
       };
       await db.collection('competitions').updateOne({ _id: competitionId }, { $set: patch });
@@ -519,7 +526,7 @@ export const admin = {
         action: 'competition.update',
         targetType: 'competition',
         targetId: input.competitionId,
-        before: { name: before.name, description: before.description, location: before.location, date: before.date, coverPhotoId: before.coverPhotoId },
+        before: { name: before.name, description: before.description, location: before.location, date: before.date, coverPhotoId: before.coverPhotoId, freeDownload: before.freeDownload },
         after: patch,
       });
 

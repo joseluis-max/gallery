@@ -5,6 +5,7 @@ import { createStorage, getDbConfig } from '../../../lib/config';
 import { getDb } from '../../../lib/db';
 import { getDictionary, type Locale } from '../../../lib/i18n';
 import { getAllTags, getGridPhotos, getPhotoImageUrls, getPhotoSrcset } from '../../../lib/photos';
+import { listFreeDownloadCompetitionIds } from '../../../lib/competitions';
 
 const lang = Astro.params.lang as Locale;
 const t = getDictionary(lang);
@@ -13,7 +14,11 @@ const activeTag = Astro.url.searchParams.get('tag') ?? undefined;
 
 const db = await getDb(getDbConfig());
 const storage = createStorage();
-const [photos, tags] = await Promise.all([getGridPhotos(db, { tag: activeTag }), getAllTags(db)]);
+const [photos, tags, freeCompetitionIds] = await Promise.all([
+  getGridPhotos(db, { tag: activeTag }),
+  getAllTags(db),
+  listFreeDownloadCompetitionIds(db),
+]);
 
 const cart = (await Astro.session?.get('cart')) ?? [];
 const cartLineByPhotoId = new Map(cart.map((item) => [item.photoId, item.lineId]));
@@ -33,6 +38,7 @@ const items: GridItem[] = photos.map((photo) => {
     photoId,
     inCart: cartLineByPhotoId.has(photoId),
     lineId: cartLineByPhotoId.get(photoId),
+    free: photo.competitionId ? freeCompetitionIds.has(photo.competitionId.toString()) : false,
   };
 });
 ---

@@ -20,6 +20,9 @@ export interface GridItem {
   inCart?: boolean;
   /** The cart line to remove when toggling off. Present exactly when `inCart` is true. */
   lineId?: string;
+  /** True for a photograph of a free-download competition: never sold, so the tile
+   *  hides its cart toggle even on a grid that otherwise shows one. */
+  free?: boolean;
 }
 
 interface Props {
@@ -82,7 +85,7 @@ const sizes = items.map((item, i) => (item.srcset ? tileSizes(tileTypes[i], item
         sizes={sizes[i]}
         eager={i < 4}
         photoId={item.photoId}
-        showCart={showCart}
+        showCart={showCart && item.free !== true}
         inCart={item.inCart ?? false}
         lineId={item.lineId}
         addToCartLabel={addToCartLabel}

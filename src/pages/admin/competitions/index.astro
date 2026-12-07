@@ -54,6 +54,14 @@ const [competitions, counts] = await Promise.all([listAllCompetitions(db), getCo
         <textarea name="description_en" rows="2" class="field mt-1 block w-full"></textarea>
       </label>
     </div>
+    <label class="flex items-start gap-2 text-sm">
+      <input type="checkbox" name="free_download" class="mt-0.5 h-4 w-4 accent-[var(--color-ink)]" />
+      <span>
+        Free downloads
+        <span class="block text-xs text-ink-muted">Every photograph in this competition downloads free for signed-in visitors.</span>
+      </span>
+    </label>
+
     <div class="flex items-center gap-3">
       <button type="submit" class="btn btn-primary py-1.5">
         <Icon name="check" />
@@ -98,7 +106,12 @@ const [competitions, counts] = await Promise.all([listAllCompetitions(db), getCo
                   {counts.get(competition._id.toString()) ?? 0}
                 </a>
               </td>
-              <td class="py-2 capitalize">{competition.status}</td>
+              <td class="py-2 capitalize">
+                {competition.status}
+                {competition.freeDownload === true && (
+                  <span class="ms-2 rounded-full bg-accent-wash px-2 py-0.5 text-xs uppercase tracking-widest text-accent">free</span>
+                )}
+              </td>
               <td class="py-2">
                 <div class="flex items-center justify-end gap-1">
                   {/* Manages this competition's own photographs, which is a different
@@ -169,6 +182,7 @@ const [competitions, counts] = await Promise.all([listAllCompetitions(db), getCo
       description: { es: value(newForm, 'description_es'), en: value(newForm, 'description_en') },
       location: value(newForm, 'location'),
       date: value(newForm, 'date'),
+      freeDownload: (newForm.elements.namedItem('free_download') as HTMLInputElement | null)?.checked ?? false,
     });
 
     if (error) {
