@@ -103,16 +103,20 @@ async function processUploadJob(db: Db, storage: StorageAdapter, job: UploadJobD
   try {
     const original = await storage.getObject({ bucket: 'originals', key: job.originalKey });
     const processed = await processOriginal(original, defaultWatermarkConfig);
+    // `original` is no longer needed — release its memory before the upload step, which
+    // holds two more large buffers (WebP + JPEG derivatives).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (original as any) = null;
 
     const baseName = job.filename.replace(/\.[^.]+$/, '');
     const slug = await uniqueSlug(db, baseName);
     const publicWebpKey = `${slug}.webp`;
     const publicJpegKey = `${slug}.jpg`;
 
-    await Promise.all([
-      storage.putObject({ bucket: 'public', key: publicWebpKey, body: processed.derivativeWebp, contentType: 'image/webp' }),
-      storage.putObject({ bucket: 'public', key: publicJpegKey, body: processed.derivativeJpeg, contentType: 'image/jpeg' }),
-    ]);
+    // Sequential to avoid holding both derivatives in memory while uploading:
+    // the WebP finishes uploading before the JPEG is sent.
+    await storage.putObject({ bucket: 'public', key: publicWebpKey, body: processed.derivativeWebp, contentType: 'image/webp' });
+    await storage.putObject({ bucket: 'public', key: publicJpegKey, body: processed.derivativeJpeg, contentType: 'image/jpeg' });
     const variants = await putPhotoVariants(storage, publicWebpKey, processed.variants);
 
     const now = new Date();
