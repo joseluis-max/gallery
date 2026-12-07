@@ -68,6 +68,12 @@ export interface Dictionary {
     buyDigital: string;
     /** Contains a `{remaining}` placeholder. */
     downloadFree: string;
+    /** Free because the photograph's whole competition is free — no `{remaining}`. */
+    downloadFreeCompetition: string;
+    /** Signed-out visitor on a free competition's photograph. */
+    freeCompetitionSignedOut: string;
+    /** Note shown on a free competition's photographs and page. */
+    freeCompetitionNote: string;
     freeUsedUp: string;
     freeSignedOut: string;
     alreadyYours: string;
@@ -388,6 +394,9 @@ export const es: Dictionary = {
     },
     buyDigital: 'Comprar archivo digital',
     downloadFree: 'Descargar gratis ({remaining} restantes)',
+    downloadFreeCompetition: 'Descargar gratis',
+    freeCompetitionSignedOut: 'Crea una cuenta y descarga esta fotografía gratis',
+    freeCompetitionNote: 'Las fotografías de esta competencia son de descarga gratuita.',
     freeUsedUp: 'Ya usaste tus 2 descargas gratuitas.',
     freeSignedOut: 'Crea una cuenta y llévate 2 fotografías gratis',
     alreadyYours: 'Ya es tuya',

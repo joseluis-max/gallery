@@ -90,6 +90,25 @@ pipeline uses, so the two can't drift; density and opacity live in
 `src/lib/watermarkOverlay.ts` (`DEFAULT_OVERLAY_OPACITY`, currently `0.28`) and in the
 component's `TILE_PX`.
 
+### Free-download competitions
+
+A competition can be marked **free** (`freeDownload` on its document, checkbox in
+`/admin/competitions`). Every photograph of such a competition downloads at $0 for any
+signed-in visitor, unlimited: the claim goes through `claimFree` exactly like a
+free-credit claim, but no credit is spent. There is still no second route to an original —
+the download is the same `free-claim` order → token → presigned-URL path, guarded by the
+same unique index (one claim order per user per photograph, tokens re-issued on re-click).
+
+Deliberate consequences:
+
+- Their buy panel shows a single accent download button; no price, no buy button, and the
+  tile grids hide the cart toggle for those photographs (`addToCart` refuses them with
+  `FREE_COMPETITION_PHOTO`, so a direct API call cannot buy what the competition gives
+  away).
+- The order lands in the admin panel's **Free** tab with the other $0 claims, out of the
+  revenue figures, exactly like a credit claim.
+- Portfolio photographs and paid competitions are untouched.
+
 ## Payment: direct bank transfer
 
 Bank transfer is the only way to pay. The buyer transfers the money in their own banking

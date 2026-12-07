@@ -46,6 +46,17 @@ export const server = {
       const photo = await db.collection('photos').findOne({ _id: parsePhotoId(input.photoId), status: 'published' });
       if (!photo) throw new ActionError({ code: 'NOT_FOUND', message: 'PHOTO_NOT_FOUND' });
 
+      // A photograph of a free-download competition is never *sold*: its page offers the
+      // free claim instead, so a paid line for it would be a price on something the
+      // competition already gives away. Refused rather than priced, so the cart can't
+      // hold a mixture that no longer makes sense at checkout.
+      if (photo.competitionId) {
+        const competition = await db.collection('competitions').findOne({ _id: photo.competitionId }, { projection: { freeDownload: 1 } });
+        if (competition?.freeDownload === true) {
+          throw new ActionError({ code: 'BAD_REQUEST', message: 'FREE_COMPETITION_PHOTO' });
+        }
+      }
+
       const cart = (await context.session?.get('cart')) ?? [];
       // Adding the same photo twice is a no-op rather than a second line: one purchase
       // mints one download token for that photo, so a second line would charge again for

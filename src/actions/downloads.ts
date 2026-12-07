@@ -6,6 +6,7 @@ import { getDbConfig, getDownloadConfig } from '../lib/config';
 import { getDb } from '../lib/db';
 import { mintDownloadToken } from '../lib/downloads';
 import { canViewOrder, createFreeClaimOrder, findFreeClaim, getOrderById, type OrderDoc } from '../lib/orders';
+import { getCompetitionById } from '../lib/competitions';
 import type { PhotoDoc } from '../lib/photos';
 import { refundFreeDownload, spendFreeDownload } from '../lib/users';
 
@@ -52,6 +53,16 @@ export const downloads = {
       const photo = await db.collection<PhotoDoc>('photos').findOne({ _id: photoObjectId, status: 'published' });
       if (!photo) throw new ActionError({ code: 'NOT_FOUND', message: 'PHOTO_NOT_FOUND' });
 
+      // A photograph of a free-download competition is claimable by any signed-in
+      // visitor without spending one of the account's two free credits. The order is
+      // still a $0 `free-claim` order, so the download itself travels the exact same
+      // paywall path as a purchase — there is no second, looser route to an original.
+      let competitionFree = false;
+      if (photo.competitionId) {
+        const competition = await getCompetitionById(db, photo.competitionId);
+        competitionFree = competition?.freeDownload === true;
+      }
+
       // Already claimed: re-issue a fresh token against the existing order and spend
       // nothing. Someone who lost their link shouldn't pay a credit to get it back.
       const existing = await findFreeClaim(db, user._id, photoObjectId);
@@ -63,8 +74,10 @@ export const downloads = {
         };
       }
 
-      const spent = await spendFreeDownload(db, user._id);
-      if (!spent) throw new ActionError({ code: 'BAD_REQUEST', message: 'NO_FREE_DOWNLOADS_LEFT' });
+      const spent = competitionFree
+        ? null
+        : await spendFreeDownload(db, user._id);
+      if (!competitionFree && !spent) throw new ActionError({ code: 'BAD_REQUEST', message: 'NO_FREE_DOWNLOADS_LEFT' });
 
       let order: OrderDoc;
       try {
@@ -82,8 +95,9 @@ export const downloads = {
         // Compensating write rather than a transaction: nothing else in this codebase
         // uses Mongo sessions, and one action doesn't justify introducing them. The
         // residual failure (process dies between these two lines) costs one credit and is
-        // recoverable from the customer's admin page.
-        await refundFreeDownload(db, user._id);
+        // recoverable from the customer's admin page. Only when a credit was actually
+        // spent — refunding a competition-free claim that spent nothing would *grant* one.
+        if (!competitionFree) await refundFreeDownload(db, user._id);
 
         if (isDuplicateKeyError(err)) {
           // Lost a race with a concurrent claim for this same photograph — the other
@@ -102,7 +116,7 @@ export const downloads = {
 
       return {
         url: await tokenUrlFor(db, order, photoObjectId),
-        remaining: spent.freeDownloadsRemaining,
+        remaining: spent ? spent.freeDownloadsRemaining : user.freeDownloadsRemaining,
         alreadyClaimed: false,
       };
     },

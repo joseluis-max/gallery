@@ -122,6 +122,10 @@ if (competition) {
           <p class="mx-auto max-w-7xl px-6 pt-6 text-ink-muted leading-relaxed md:px-12">{competition.description[lang]}</p>
         )}
 
+        {competition.freeDownload === true && (
+          <p class="mx-auto max-w-7xl px-6 pt-3 text-sm text-accent md:px-12">{t.detail.freeCompetitionNote}</p>
+        )}
+
         {/*
           Sticky search over the set. On a 200-frame race gallery, "find my number" is the
           only question — and it needs answering at the bottom of the page as much as at
@@ -153,7 +157,7 @@ if (competition) {
         <div class="px-2 pb-20 pt-3 md:px-6">
           {
             items.length > 0 ? (
-              <MosaicGrid items={items} addToCartLabel={t.gallery.addToCart} removeFromCartLabel={t.gallery.removeFromCart} />
+              <MosaicGrid items={items} showCart={competition.freeDownload !== true} addToCartLabel={t.gallery.addToCart} removeFromCartLabel={t.gallery.removeFromCart} />
             ) : (
               <p class="px-4 text-ink-muted">{t.gallery.empty}</p>
             )

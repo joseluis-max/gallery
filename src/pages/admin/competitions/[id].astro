@@ -96,6 +96,22 @@ const draftCount = photos.filter((photo) => photo.status === 'draft').length;
       </span>
     </label>
 
+    <label class="flex items-start gap-2 pt-2 text-sm">
+      <input
+        type="checkbox"
+        name="free_download"
+        checked={competition.freeDownload === true}
+        class="mt-0.5 h-4 w-4 accent-[var(--color-ink)]"
+      />
+      <span>
+        Free downloads
+        <span class="block text-xs text-ink-muted">
+          Every photograph in this competition downloads free for signed-in visitors — no
+          price, no free-credit spend. Their buy panel shows a single download button.
+        </span>
+      </span>
+    </label>
+
     <div class="flex items-center gap-3 pt-2">
       <button type="submit" class="btn btn-primary py-2">
         <Icon name="check" />
@@ -210,6 +226,10 @@ const draftCount = photos.filter((photo) => photo.status === 'draft').length;
     return (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement)?.value ?? '';
   }
 
+  function checkbox(name: string): boolean {
+    return (form.elements.namedItem(name) as HTMLInputElement | null)?.checked ?? false;
+  }
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     statusEl.textContent = 'Saving…';
@@ -221,6 +241,7 @@ const draftCount = photos.filter((photo) => photo.status === 'draft').length;
       location: field('location'),
       date: field('date'),
       coverPhotoId: field('coverPhotoId') || null,
+      freeDownload: checkbox('free_download'),
     });
 
     statusEl.textContent = error ? `Error: ${error.message}` : 'Saved.';

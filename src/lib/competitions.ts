@@ -26,6 +26,10 @@ export interface CompetitionDoc {
    *  never drift from what visitors actually see. */
   coverPhotoId?: ObjectId;
   status: 'draft' | 'published';
+  /** When true, every photograph of this competition is free to download for any
+   * signed-in visitor — no purchase, no free-credit spend. Optional because documents
+   * created before the flag existed read as false. */
+  freeDownload?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -67,6 +71,13 @@ export async function getCompetitionBySlug(db: Db, slug: string): Promise<Compet
 
 export async function getCompetitionById(db: Db, id: ObjectId): Promise<CompetitionDoc | null> {
   return competitions(db).findOne({ _id: id });
+}
+
+/** Ids of every competition whose photographs download free — one query for a whole
+ * grid, so each tile can hide its cart toggle without a lookup per photo. */
+export async function listFreeDownloadCompetitionIds(db: Db): Promise<Set<string>> {
+  const rows = await competitions(db).find({ freeDownload: true }, { projection: { _id: 1 } }).toArray();
+  return new Set(rows.map((row) => row._id.toString()));
 }
 
 /** Published photo counts keyed by competition id — one aggregation for a whole index
