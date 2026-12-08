@@ -7,13 +7,15 @@
  * gzip is good at — and it is re-fetched on every navigation, including every return from
  * a photo page.
  *
- * Uses Node's `zlib.createGzip()` piped through a Web `TransformStream` adapter, rather
- * than the Web `CompressionStream` API. `CompressionStream` exists in Node 18+ but its
- * back-pressure behaviour with Astro's SSR body streams can produce a corrupt (empty or
- * truncated) gzip body — the browser then fails with ERR_CONTENT_DECODING_FAILED.
- * The zlib path is explicit and well-tested in the Node ecosystem.
+ * Implementation: buffer the full response body, then compress synchronously with
+ * `zlib.gzipSync`. Streaming approaches (CompressionStream, createGzip piped through a
+ * TransformStream) both fail on Node 22 with Astro's SSR ReadableStream bodies:
+ * - CompressionStream: produces a corrupt/empty body (ERR_CONTENT_DECODING_FAILED).
+ * - createGzip + TransformStream: 'data' events fire after the controller is closed,
+ *   throwing ERR_INVALID_STATE and crashing the process.
+ * Pages are HTML whose size is bounded (a few hundred KB at most), so buffering is safe.
  */
-import { createGzip } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 
 /** True when the `Accept-Encoding` header permits gzip. Honours `q=0` (an explicit
  *  refusal) and the `*` wildcard, which is what a handful of clients send. */
@@ -65,13 +67,16 @@ export function shouldCompress(request: Request, response: Response): boolean {
  * core/middleware/astro-middleware.js), after this has run, so the new Response still
  * carries the session and cart `Set-Cookie`.
  */
-export function compressHtmlResponse(request: Request, response: Response): Response {
+export async function compressHtmlResponse(request: Request, response: Response): Promise<Response> {
   if (!shouldCompress(request, response)) return response;
+
+  // Buffer the full body first, then compress. Streaming alternatives crash on Node 22.
+  const bodyBytes = await response.arrayBuffer();
+  const compressed = gzipSync(new Uint8Array(bodyBytes));
 
   const headers = new Headers(response.headers);
   headers.set('Content-Encoding', 'gzip');
-  // The length of the *uncompressed* body is now wrong, and the compressed one isn't known.
-  headers.delete('Content-Length');
+  headers.set('Content-Length', String(compressed.byteLength));
 
   const vary = headers.get('vary');
   if (!vary) {
@@ -80,38 +85,9 @@ export function compressHtmlResponse(request: Request, response: Response): Resp
     headers.set('Vary', `${vary}, Accept-Encoding`);
   }
 
-  return new Response(response.body!.pipeThrough(nodeGzipStream()), {
+  return new Response(compressed, {
     status: response.status,
     statusText: response.statusText,
     headers,
-  });
-}
-
-/**
- * Wraps Node's `zlib.createGzip()` as a Web `TransformStream`. More reliable than the
- * Web `CompressionStream` API in Node, whose back-pressure handling with Astro's SSR
- * body streams can produce a corrupt or empty gzip body (ERR_CONTENT_DECODING_FAILED).
- */
-function nodeGzipStream(): TransformStream<Uint8Array, Uint8Array> {
-  const gz = createGzip();
-  let _ctrl: TransformStreamDefaultController<Uint8Array>;
-
-  gz.on('data', (chunk: Buffer) => _ctrl.enqueue(new Uint8Array(chunk)));
-  gz.on('error', (err: Error) => _ctrl.error(err));
-
-  return new TransformStream({
-    start(controller) {
-      _ctrl = controller;
-    },
-    transform(chunk) {
-      gz.write(chunk);
-    },
-    flush() {
-      return new Promise<void>((resolve, reject) => {
-        gz.on('finish', resolve);
-        gz.on('error', reject);
-        gz.end();
-      });
-    },
   });
 }
