@@ -7,9 +7,13 @@
  * gzip is good at — and it is re-fetched on every navigation, including every return from
  * a photo page.
  *
- * `CompressionStream` rather than buffering through `zlib`: the body stays a stream, so
- * Astro's chunked rendering still reaches the browser as it is produced.
+ * Uses Node's `zlib.createGzip()` piped through a Web `TransformStream` adapter, rather
+ * than the Web `CompressionStream` API. `CompressionStream` exists in Node 18+ but its
+ * back-pressure behaviour with Astro's SSR body streams can produce a corrupt (empty or
+ * truncated) gzip body — the browser then fails with ERR_CONTENT_DECODING_FAILED.
+ * The zlib path is explicit and well-tested in the Node ecosystem.
  */
+import { createGzip } from 'node:zlib';
 
 /** True when the `Accept-Encoding` header permits gzip. Honours `q=0` (an explicit
  *  refusal) and the `*` wildcard, which is what a handful of clients send. */
@@ -76,9 +80,38 @@ export function compressHtmlResponse(request: Request, response: Response): Resp
     headers.set('Vary', `${vary}, Accept-Encoding`);
   }
 
-  return new Response(response.body!.pipeThrough(new CompressionStream('gzip')), {
+  return new Response(response.body!.pipeThrough(nodeGzipStream()), {
     status: response.status,
     statusText: response.statusText,
     headers,
+  });
+}
+
+/**
+ * Wraps Node's `zlib.createGzip()` as a Web `TransformStream`. More reliable than the
+ * Web `CompressionStream` API in Node, whose back-pressure handling with Astro's SSR
+ * body streams can produce a corrupt or empty gzip body (ERR_CONTENT_DECODING_FAILED).
+ */
+function nodeGzipStream(): TransformStream<Uint8Array, Uint8Array> {
+  const gz = createGzip();
+  let _ctrl: TransformStreamDefaultController<Uint8Array>;
+
+  gz.on('data', (chunk: Buffer) => _ctrl.enqueue(new Uint8Array(chunk)));
+  gz.on('error', (err: Error) => _ctrl.error(err));
+
+  return new TransformStream({
+    start(controller) {
+      _ctrl = controller;
+    },
+    transform(chunk) {
+      gz.write(chunk);
+    },
+    flush() {
+      return new Promise<void>((resolve, reject) => {
+        gz.on('finish', resolve);
+        gz.on('error', reject);
+        gz.end();
+      });
+    },
   });
 }
