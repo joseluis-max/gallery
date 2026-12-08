@@ -101,12 +101,8 @@ async function processUploadJob(db: Db, storage: StorageAdapter, job: UploadJobD
   await updateUploadJob(db, job._id, { status: 'processing', error: undefined });
 
   try {
-    const original = await storage.getObject({ bucket: 'originals', key: job.originalKey });
-    const processed = await processOriginal(original, defaultWatermarkConfig);
-    // `original` is no longer needed — release its memory before the upload step, which
-    // holds two more large buffers (WebP + JPEG derivatives).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (original as any) = null;
+    const originalBytes = await storage.getObject({ bucket: 'originals', key: job.originalKey });
+    const processed = await processOriginal(originalBytes, defaultWatermarkConfig);
 
     const baseName = job.filename.replace(/\.[^.]+$/, '');
     const slug = await uniqueSlug(db, baseName);
