@@ -78,24 +78,13 @@ export async function processOriginal(inputBuffer: Buffer, watermark: WatermarkC
   const { svg, left, top } = buildWatermarkSvg(watermark, width, height);
   const watermarked = sharp(preWatermark).composite([{ input: svg, left, top }]);
 
-  // Metadata (EXIF/ICC) is stripped by default on sharp output — no explicit strip step
-  // needed, just don't call `.withMetadata()` on this branch.
-  //
   // Sequential instead of Promise.all: running WebP and JPEG encoding simultaneously
-  // doubled peak RSS on a 24MP original (both need the full decompressed pixel buffer
-  // at once). Sequential costs ~100ms more per photo; saving 80+ MB is worth it on a
-  // constrained container.
+  // doubled peak RSS on a 24MP original. Sequential costs ~100ms more per photo.
   const derivativeWebp = await watermarked.clone().webp({ quality: 82 }).toBuffer();
   const derivativeJpeg = await watermarked.clone().jpeg({ quality: 85, mozjpeg: true }).toBuffer();
 
-  // `preWatermark` is no longer needed after the LQIP — explicitly null it out so the
-  // GC can reclaim it before the variants step, which re-decodes derivativeJpeg and can
-  // otherwise tip a 512 MiB container over its limit.
   const lqipBuffer = await sharp(preWatermark).resize(LQIP_LONG_EDGE).webp({ quality: 40 }).toBuffer();
   const lqip = `data:image/webp;base64,${lqipBuffer.toString('base64')}`;
-  // Help the GC: preWatermark and lqipBuffer are done; derivativeJpeg is next.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (preWatermark as any) = null;
 
   // From the *finished* derivative, not by extending the pipeline above — see buildVariants.
   const variants = await buildVariants(derivativeJpeg);
