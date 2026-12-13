@@ -106,6 +106,10 @@ export interface Dictionary {
     nextTier: string;
     /** Contains `{count}` and `{qty}` placeholders — the label under the tier meter. */
     tierProgress: string;
+    /** Contains a `{price}` placeholder — the per-competition cap. */
+    eventPack: string;
+    /** Contains a `{price}` placeholder — discount-row label once the cap applies. */
+    eventPackApplied: string;
     keepShopping: string;
     trustInstant: string;
     /** Contains `{days}` and `{uses}` placeholders. */
@@ -440,6 +444,8 @@ export const es: Dictionary = {
     volumeDiscount: 'Descuento por volumen — {price} por foto',
     nextTier: 'Agrega {count} foto(s) más y todas cuestan {price} cada una.',
     tierProgress: '{count} de {qty} fotografías',
+    eventPack: 'Todas tus fotos de un mismo evento por {price} como máximo.',
+    eventPackApplied: 'Paquete del evento — máximo {price}',
     keepShopping: 'Seguir viendo fotografías',
     trustInstant: 'Descarga en cuanto confirmemos tu pago',
     trustLinks: 'Enlaces válidos {days} día(s) y hasta {uses} descargas',

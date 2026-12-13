@@ -117,7 +117,11 @@ export const server = {
       }
 
       const pricing = computeCartPricing(
-        photos.map((photo) => ({ photoId: photo._id.toString(), overrideCents: photo.pricing?.digitalPriceCents })),
+        photos.map((photo) => ({
+          photoId: photo._id.toString(),
+          overrideCents: photo.pricing?.digitalPriceCents,
+          groupId: photo.competitionId ? photo.competitionId.toString() : undefined,
+        })),
         settings,
       );
 

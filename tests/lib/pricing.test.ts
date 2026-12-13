@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { computeCartPricing, computeDigitalPrice, unitPriceForQuantity } from '../../src/lib/pricing.ts';
 import { DEFAULT_SETTINGS } from '../../src/lib/settings.ts';
 
-const settings = DEFAULT_SETTINGS; // base 200; tiers at 3 -> 175, 5 -> 150, 10 -> 120
+// A fixed fixture, not DEFAULT_SETTINGS, so changing the shipped prices doesn't rewrite
+// what these tests mean. No event pack here; it has its own block below.
+const settings = {
+  ...DEFAULT_SETTINGS,
+  digitalPriceCents: 200,
+  volumeTiers: [
+    { minQty: 3, unitPriceCents: 175 },
+    { minQty: 5, unitPriceCents: 150 },
+    { minQty: 10, unitPriceCents: 120 },
+  ],
+  eventPackCents: 0,
+};
 const lines = (n: number) => Array.from({ length: n }, (_, i) => ({ photoId: `p${i}` }));
 
 describe('unitPriceForQuantity', () => {
@@ -91,5 +102,45 @@ describe('computeDigitalPrice', () => {
     // case is caught.
     const result = computeDigitalPrice(1, { settings, digitalPriceOverrideCents: 0 });
     expect(result.unitPriceCents).toBe(0);
+  });
+});
+
+describe('event pack', () => {
+  const packed = { ...DEFAULT_SETTINGS, digitalPriceCents: 300, volumeTiers: [{ minQty: 3, unitPriceCents: 250 }, { minQty: 5, unitPriceCents: 200 }], eventPackCents: 1500 };
+  const inEvent = (n: number, groupId = 'race-a') => Array.from({ length: n }, (_, i) => ({ photoId: `${groupId}-${i}`, groupId }));
+
+  it('leaves a cart under the cap at tier prices', () => {
+    const result = computeCartPricing(inEvent(5), packed);
+    expect(result.totalCents).toBe(1000);
+    expect(result.packedGroups).toBe(0);
+  });
+
+  it('caps one event at the pack price and keeps line prices summing to the total', () => {
+    const result = computeCartPricing(inEvent(8), packed);
+    expect(result.totalCents).toBe(1500);
+    expect(result.lines.reduce((sum, line) => sum + line.unitPriceCents, 0)).toBe(1500);
+    expect(result.packedGroups).toBe(1);
+    expect(result.savingsCents).toBe(8 * 300 - 1500);
+  });
+
+  it('spreads odd cents across the first lines', () => {
+    const result = computeCartPricing(inEvent(9), packed);
+    expect(result.lines.map((line) => line.unitPriceCents)).toEqual([167, 167, 167, 167, 167, 167, 166, 166, 166]);
+  });
+
+  it('caps each event separately and never caps portfolio photos', () => {
+    const result = computeCartPricing([...inEvent(8, 'a'), ...inEvent(8, 'b'), { photoId: 'portfolio' }], packed);
+    expect(result.totalCents).toBe(1500 + 1500 + 200);
+    expect(result.packedGroups).toBe(2);
+  });
+
+  it('keeps overridden photos outside the pack', () => {
+    const lines = [...inEvent(8), { photoId: 'special', groupId: 'race-a', overrideCents: 900 }];
+    const result = computeCartPricing(lines, packed);
+    expect(result.totalCents).toBe(1500 + 900);
+  });
+
+  it('does nothing when the pack is off', () => {
+    expect(computeCartPricing(inEvent(8), { ...packed, eventPackCents: 0 }).totalCents).toBe(1600);
   });
 });

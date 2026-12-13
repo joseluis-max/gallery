@@ -19,6 +19,12 @@ export interface SettingsDoc {
   digitalPriceCents: number;
   /** Sorted ascending by `minQty` on write; readers should not assume order. */
   volumeTiers: VolumeTier[];
+  /**
+   * The most a cart is ever charged for the photographs of one competition — the "all my
+   * photos of this race" pack. `undefined` or 0 means no cap. Overridden photographs are
+   * outside it, for the same reason they are outside volume tiers.
+   */
+  eventPackCents?: number;
   updatedAt: Date;
 }
 
@@ -26,12 +32,12 @@ const SETTINGS_ID = 'singleton';
 
 export const DEFAULT_SETTINGS: SettingsDoc = {
   _id: SETTINGS_ID,
-  digitalPriceCents: 200,
+  digitalPriceCents: 300,
   volumeTiers: [
-    { minQty: 3, unitPriceCents: 175 },
-    { minQty: 5, unitPriceCents: 150 },
-    { minQty: 10, unitPriceCents: 120 },
+    { minQty: 3, unitPriceCents: 250 },
+    { minQty: 5, unitPriceCents: 200 },
   ],
+  eventPackCents: 1500,
   updatedAt: new Date(0),
 };
 

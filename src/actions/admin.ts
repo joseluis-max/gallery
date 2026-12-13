@@ -654,6 +654,8 @@ export const admin = {
       volumeTiers: z
         .array(z.object({ minQty: z.coerce.number().int().min(2), unitPriceCents: z.coerce.number().int().nonnegative() }))
         .default([]),
+      // 0 turns the event pack off; it is stored as given so the admin form round-trips.
+      eventPackCents: z.coerce.number().int().nonnegative().default(0),
     }),
     handler: async (input, context) => {
       const db = await getDb(getDbConfig());

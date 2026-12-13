@@ -115,6 +115,8 @@ export const en: Dictionary = {
     volumeDiscount: 'Volume discount — {price} per photo',
     nextTier: 'Add {count} more photo(s) and they all drop to {price} each.',
     tierProgress: '{count} of {qty} photographs',
+    eventPack: 'All your photos from one event for {price} at most.',
+    eventPackApplied: 'Event pack — {price} max',
     keepShopping: 'Keep browsing photographs',
     trustInstant: 'Download as soon as we confirm your payment',
     trustLinks: 'Links valid {days} day(s) and up to {uses} downloads',
