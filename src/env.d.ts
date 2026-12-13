@@ -14,6 +14,9 @@ declare namespace App {
      *  page's frontmatter before its layout's begins). Set for public page GETs only;
      *  BaseLayout falls back to loading it itself when absent. Never rejects. */
     navCompetitions?: Promise<import('./lib/navCompetitions').NavCompetition[]>;
+    /** Whether the portfolio has published photographs, started alongside navCompetitions
+     *  for the same reason. Never rejects. */
+    hasPortfolio?: Promise<boolean>;
   }
 
   interface SessionData {

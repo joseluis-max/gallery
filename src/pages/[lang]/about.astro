@@ -42,7 +42,7 @@ const frames = (await getPublishedPhotos(db, { competitionId: null })).slice(0, 
             <path d="M13 6l6 6-6 6" />
           </svg>
         </a>
-        <a href={`/${lang}/portfolio`} class="btn btn-ghost px-6 py-3">{t.nav.portfolio}</a>
+        {frames.length > 0 && <a href={`/${lang}/portfolio`} class="btn btn-ghost px-6 py-3">{t.nav.portfolio}</a>}
       </div>
 
       {/* Location and an invitation — no email address, because there isn't one in the
