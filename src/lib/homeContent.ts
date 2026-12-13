@@ -183,7 +183,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         specialties: L('Deporte, Naturaleza, Retrato', 'Sport, Nature, Portrait'),
         portrait: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'bw' },
         instagram: 'pepe_photo_wildlife',
-        email: '',
+        email: 'luisj.valdiviezo20@gmail.com',
       },
     ],
   },
@@ -200,9 +200,9 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         image: emptyImage(),
       },
       {
-        name: 'Teleobjetivo zoom Canon',
+        name: 'Canon EF 75-300mm f/4-5.6',
         category: L('Lente', 'Lens'),
-        description: L('Para acercarse a la acción y a la vida silvestre sin perturbarla.', 'To get close to the action and to wildlife without disturbing it.'),
+        description: L('Teleobjetivo zoom para acercarse a la acción y a la vida silvestre sin perturbarla.', 'Telephoto zoom to get close to the action and to wildlife without disturbing it.'),
         image: emptyImage(),
       },
     ],
@@ -213,11 +213,12 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
     eyebrow: L('Contacto', 'Contact'),
     title: L('Hagamos que tu evento se vea épico', "Let's make your event look epic"),
     body: L('¿Organizas una competencia o necesitas una sesión? Escríbeme y conversemos.', 'Organising a race or need a shoot? Write to me and let’s talk.'),
-    email: '',
-    whatsapp: '',
+    email: 'luisj.valdiviezo20@gmail.com',
+    whatsapp: '+593984226554',
     instagram: 'pepe_photo_wildlife',
   },
-  music: { enabled: false, assetKey: null, title: '', volume: 0.5 },
+  // Composed for the site with ElevenLabs (instrumental, 2 min, fades for the loop).
+  music: { enabled: true, assetKey: '/home/ambient.mp3', title: '', volume: 0.45 },
 };
 
 const HOME_ID = 'singleton';
@@ -341,4 +342,9 @@ export function pickHeroPhoto(photos: PhotoDoc[]): PhotoDoc | null {
   const landscape = photos.filter((p) => p.aspectRatio >= 1.2);
   const pool = landscape.length ? landscape : photos;
   return pool.reduce<PhotoDoc | null>((best, p) => (!best || p.width > best.width ? p : best), null);
+}
+
+/** Public URL of a stored asset key; keys starting with `/` are files shipped in public/. */
+export function assetUrl(key: string, storage: StorageAdapter): string {
+  return key.startsWith('/') ? key : storage.publicUrl(key);
 }

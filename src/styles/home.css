@@ -1089,7 +1089,7 @@ body[data-immersive] > footer {
 .home .h-sound {
   position: fixed;
   z-index: 40;
-  left: 1.25rem;
+  right: 1.25rem;
   bottom: 1.25rem;
 }
 .home .h-sound-btn {

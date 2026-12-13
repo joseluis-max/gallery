@@ -15,7 +15,7 @@ import {
 } from '../../lib/competitions';
 import { createStorage, getDbConfig } from '../../lib/config';
 import { getDb } from '../../lib/db';
-import { getHomeAutoPhotos, getHomeContent, localizeHref, pickHeroPhoto, referencedPhotoIds, resolveImage, type ImageSlot, type ResolvedImage } from '../../lib/homeContent';
+import { assetUrl, getHomeAutoPhotos, getHomeContent, localizeHref, pickHeroPhoto, referencedPhotoIds, resolveImage, type ImageSlot, type ResolvedImage } from '../../lib/homeContent';
 import { getDictionary, type Locale } from '../../lib/i18n';
 import { getPhotoImageUrls, type PhotoDoc } from '../../lib/photos';
 
@@ -114,7 +114,7 @@ const marqueeWords = [
 ]
   .map((w) => w.trim())
   .filter(Boolean);
-const musicUrl = content.music.enabled && content.music.assetKey ? storage.publicUrl(content.music.assetKey) : null;
+const musicUrl = content.music.enabled && content.music.assetKey ? assetUrl(content.music.assetKey, storage) : null;
 const whatsappHref = content.contact.whatsapp ? `https://wa.me/${content.contact.whatsapp.replace(/\D/g, '')}` : null;
 const instagramHref = (handle: string) => (handle ? (handle.startsWith('http') ? handle : `https://instagram.com/${handle.replace(/^@/, '')}`) : null);
 const afterAuth = encodeURIComponent(`/${lang}/gallery`);
