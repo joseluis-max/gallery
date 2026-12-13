@@ -31,6 +31,9 @@ export interface CartPricingLine {
    *  different", which a discount silently undoing would defeat. It still counts toward
    *  the quantity that unlocks tiers for everything else. */
   overrideCents?: number;
+  /** The competition the photograph belongs to; lines sharing one are subject to the
+   *  event pack cap. Portfolio work has none and is never capped. */
+  groupId?: string;
 }
 
 export interface CartPricingResult {
@@ -42,6 +45,8 @@ export interface CartPricingResult {
   undiscountedTotalCents: number;
   totalCents: number;
   savingsCents: number;
+  /** How many competitions in the cart hit the event pack cap. */
+  packedGroups: number;
   /** The next tier the cart hasn't reached yet, for an "add N more" nudge. */
   nextTier?: { minQty: number; unitPriceCents: number; photosAway: number };
 }
@@ -56,6 +61,8 @@ export function computeCartPricing(lines: CartPricingLine[], settings: SettingsD
     isOverride: line.overrideCents !== undefined,
   }));
 
+  const packedGroups = applyEventPack(lines, priced, settings.eventPackCents);
+
   const totalCents = priced.reduce((sum, line) => sum + line.unitPriceCents, 0);
   const undiscountedTotalCents = lines.reduce((sum, line) => sum + (line.overrideCents ?? settings.digitalPriceCents), 0);
 
@@ -69,8 +76,42 @@ export function computeCartPricing(lines: CartPricingLine[], settings: SettingsD
     undiscountedTotalCents,
     totalCents,
     savingsCents: Math.max(0, undiscountedTotalCents - totalCents),
+    packedGroups,
     ...(upcoming ? { nextTier: { ...upcoming, photosAway: upcoming.minQty - qty } } : {}),
   };
+}
+
+/**
+ * Caps what the un-overridden photographs of one competition cost together at
+ * `capCents`, rewriting their line prices in place so the lines still sum to the total
+ * charged (orders store a price per line). The cap is spread as evenly as whole cents
+ * allow, the odd cents going to the first lines. Returns how many groups were capped.
+ */
+function applyEventPack(
+  lines: CartPricingLine[],
+  priced: { unitPriceCents: number; isOverride: boolean }[],
+  capCents: number | undefined,
+): number {
+  if (!capCents || capCents <= 0) return 0;
+  const groups = new Map<string, number[]>();
+  lines.forEach((line, i) => {
+    if (!line.groupId || priced[i].isOverride) return;
+    groups.set(line.groupId, [...(groups.get(line.groupId) ?? []), i]);
+  });
+
+  let capped = 0;
+  for (const indexes of groups.values()) {
+    const sum = indexes.reduce((total, i) => total + priced[i].unitPriceCents, 0);
+    if (sum <= capCents) continue;
+    capped++;
+    const each = Math.floor(capCents / indexes.length);
+    let remainder = capCents - each * indexes.length;
+    for (const i of indexes) {
+      priced[i].unitPriceCents = each + (remainder > 0 ? 1 : 0);
+      if (remainder > 0) remainder--;
+    }
+  }
+  return capped;
 }
 
 export interface DigitalPriceContext {

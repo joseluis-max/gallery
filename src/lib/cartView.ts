@@ -21,6 +21,10 @@ export interface CartView {
   totalCents: number;
   unitPriceCents: number;
   savingsCents: number;
+  /** The per-competition cap, when one is set, for the cart's explanatory note. */
+  eventPackCents?: number;
+  /** True when at least one competition in the cart hit the cap. */
+  packApplied: boolean;
   nextTier?: { minQty: number; unitPriceCents: number; photosAway: number };
 }
 
@@ -62,7 +66,11 @@ export async function buildCartView(
 
   const settings = await getSettings(db);
   const pricing = computeCartPricing(
-    resolved.map(({ photo }) => ({ photoId: photo._id.toString(), overrideCents: photo.pricing?.digitalPriceCents })),
+    resolved.map(({ photo }) => ({
+      photoId: photo._id.toString(),
+      overrideCents: photo.pricing?.digitalPriceCents,
+      groupId: photo.competitionId?.toString(),
+    })),
     settings,
   );
 
@@ -84,6 +92,9 @@ export async function buildCartView(
     totalCents: pricing.totalCents,
     unitPriceCents: pricing.unitPriceCents,
     savingsCents: pricing.savingsCents,
-    ...(pricing.nextTier ? { nextTier: pricing.nextTier } : {}),
+    ...(settings.eventPackCents ? { eventPackCents: settings.eventPackCents } : {}),
+    packApplied: pricing.packedGroups > 0,
+    // Once an event pack applies, "add N more to drop the price" no longer tells the truth.
+    ...(pricing.nextTier && pricing.packedGroups === 0 ? { nextTier: pricing.nextTier } : {}),
   };
 }
