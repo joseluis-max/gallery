@@ -309,3 +309,28 @@ export const MAX_HOME_IMAGE_BYTES = 25 * 1024 * 1024;
 export const MAX_HOME_AUDIO_BYTES = 20 * 1024 * 1024;
 export const HOME_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/tiff']);
 export const HOME_AUDIO_TYPES: Record<string, string> = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav' };
+
+/**
+ * The platform photographs the home page uses wherever the admin has not chosen one:
+ * the ones marked featured first (in their gallery order), topped up with the most
+ * recently published so a site with few featured photographs still fills the page.
+ */
+export async function getHomeAutoPhotos(db: Db, limit = 12): Promise<PhotoDoc[]> {
+  const photos = db.collection<PhotoDoc>('photos');
+  const featured = await photos.find({ status: 'published', featured: true }).sort({ order: 1, createdAt: -1, _id: 1 }).limit(limit).toArray();
+  if (featured.length >= limit) return featured;
+  const recent = await photos
+    .find({ status: 'published', _id: { $nin: featured.map((p) => p._id) } })
+    .sort({ createdAt: -1, _id: 1 })
+    .limit(limit - featured.length)
+    .toArray();
+  return [...featured, ...recent];
+}
+
+/** The automatic hero: the largest landscape photograph, since the hero is a wide screen
+ *  and a portrait frame would be cropped to a sliver. */
+export function pickHeroPhoto(photos: PhotoDoc[]): PhotoDoc | null {
+  const landscape = photos.filter((p) => p.aspectRatio >= 1.2);
+  const pool = landscape.length ? landscape : photos;
+  return pool.reduce<PhotoDoc | null>((best, p) => (!best || p.width > best.width ? p : best), null);
+}

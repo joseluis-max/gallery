@@ -15,9 +15,9 @@ import {
 } from '../../lib/competitions';
 import { createStorage, getDbConfig } from '../../lib/config';
 import { getDb } from '../../lib/db';
-import { getHomeContent, localizeHref, referencedPhotoIds, resolveImage, type ImageSlot, type ResolvedImage } from '../../lib/homeContent';
+import { getHomeAutoPhotos, getHomeContent, localizeHref, pickHeroPhoto, referencedPhotoIds, resolveImage, type ImageSlot, type ResolvedImage } from '../../lib/homeContent';
 import { getDictionary, type Locale } from '../../lib/i18n';
-import { getFeaturedPhotos, getPhotoImageUrls, type PhotoDoc } from '../../lib/photos';
+import { getPhotoImageUrls, type PhotoDoc } from '../../lib/photos';
 
 const lang = Astro.params.lang as Locale;
 const t = getDictionary(lang);
@@ -40,7 +40,7 @@ const content = await getHomeContent(db);
 const ids = referencedPhotoIds(content).map((id) => new ObjectId(id));
 const [picked, featured, liveCounts] = await Promise.all([
   ids.length ? db.collection<PhotoDoc>('photos').find({ _id: { $in: ids }, status: 'published' }).toArray() : Promise.resolve([]),
-  getFeaturedPhotos(db, 12),
+  getHomeAutoPhotos(db, 12),
   content.stats.enabled && content.stats.showLiveCounts
     ? Promise.all([
         db.collection('photos').countDocuments({ status: 'published' }),
@@ -58,7 +58,10 @@ const fromPhoto = (p: PhotoDoc, treatment: ResolvedImage['treatment'] = 'color')
 
 // The hero falls back to the first featured photograph, so a fresh install is never a
 // flat blue rectangle.
-const heroBg = img(content.hero.background) ?? (featured[0] ? fromPhoto(featured[0], 'duotone') : null);
+const autoHero = pickHeroPhoto(featured);
+const heroBg = img(content.hero.background) ?? (autoHero ? fromPhoto(autoHero, 'duotone') : null);
+// Services take the next photographs after the hero, so no image repeats on screen.
+const rest = featured.filter((p) => p !== autoHero);
 const heroCutout = img(content.hero.cutout);
 
 const showcase: ResolvedImage[] = (
@@ -69,7 +72,7 @@ const showcase: ResolvedImage[] = (
 
 const services = content.services.items.map((item, i) => ({
   ...item,
-  resolved: img(item.image) ?? (featured[(i + 1) % Math.max(featured.length, 1)] ? fromPhoto(featured[(i + 1) % featured.length], 'duotone') : null),
+  resolved: img(item.image) ?? (rest.length ? fromPhoto(rest[(rest.length - 1 - i + rest.length) % rest.length], 'duotone') : null),
 }));
 const photographers = content.photographers.items.filter((p) => p.name.trim()).map((p) => ({ ...p, resolved: img(p.portrait) }));
 const equipment = content.equipment.items.filter((e) => e.name.trim()).map((e) => ({ ...e, resolved: img(e.image) }));

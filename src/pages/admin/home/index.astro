@@ -103,7 +103,7 @@ const boot: { content: HomeContent; photos: typeof photos; assetUrls: Record<str
         { type: 'text', key: 'eyebrow', label: 'Small line above' },
         { type: 'text', key: 'title', label: 'Big title', multiline: true },
         { type: 'text', key: 'tagline', label: 'Tagline', multiline: true },
-        { type: 'image', key: 'background', label: 'Background image', hint: 'Empty = first featured photograph.' },
+        { type: 'image', key: 'background', label: 'Background image', hint: 'Empty = picked automatically from the platform (featured photographs first).' },
         { type: 'image', key: 'cutout', label: 'Cutout (optional)', hint: 'Transparent PNG, shown in front of the title.' },
         { type: 'text', key: 'primaryCta.label', label: 'Main button text' },
         { type: 'string', key: 'primaryCta.href', label: 'Main button link', placeholder: '/{lang}/gallery', hint: '{lang} becomes es or en.' },
@@ -149,7 +149,7 @@ const boot: { content: HomeContent; photos: typeof photos; assetUrls: Record<str
         { type: 'bool', key: 'enabled', label: 'Show this section' },
         { type: 'text', key: 'eyebrow', label: 'Label' },
         { type: 'text', key: 'title', label: 'Title' },
-        { type: 'photos', key: 'photoIds', label: 'Photographs', hint: 'Empty = the photographs marked as featured.' },
+        { type: 'photos', key: 'photoIds', label: 'Photographs', hint: 'Empty = the featured photographs, topped up with the latest published.' },
       ],
     },
     {
