@@ -63,7 +63,7 @@ export const en: Dictionary = {
   },
   portfolio: {
     title: 'Portfolio',
-    intro: 'Personal work away from the competitions — landscape and wildlife.',
+    intro: 'A selection of the best sports work, beyond any single competition.',
     empty: 'No photographs published yet.',
   },
   detail: {
@@ -99,10 +99,10 @@ export const en: Dictionary = {
     contactTitle: 'Contact',
     contactLocation: 'Cuenca, Ecuador',
     contactInvite: 'Organising a competition? Write to me about covering it.',
-    portfolioNote: 'From the personal portfolio — landscape and wildlife.',
+    portfolioNote: 'From the portfolio — sports photography.',
     // DRAFT — pending José's review. Deliberately written without awards, clients or
     // years of experience: nothing here claims anything that can't be verified.
-    body: "José Valdiviezo is a photographer based in Cuenca, Ecuador. His work centres on sports photography — the decisive moment, the shape of real effort, the tension of a close finish. Every competition is published as its own gallery, so the people who were there can find themselves in it. Alongside that he keeps a portfolio of landscape and wildlife work, where the same attention to natural light gets to take its time.",
+    body: "José Valdiviezo is a photographer based in Cuenca, Ecuador. His work centres on sports photography — the decisive moment, the shape of real effort, the tension of a close finish. Every competition is published as its own gallery, so the people who were there can find themselves in it. He also works with athletes, clubs and brands who want sports images with character.",
   },
   cart: {
     title: 'Cart',

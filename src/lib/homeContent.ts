@@ -78,7 +78,16 @@ export const homeContentSchema = z.object({
     ...sectionHead,
     intro: text,
     items: z
-      .array(z.object({ name: z.string().max(120).default(''), category: text, description: text, image }))
+      .array(
+        z.object({
+          name: z.string().max(120).default(''),
+          category: text,
+          description: text,
+          image,
+          /** Photo credit, required by the licence when the image comes from e.g. Wikimedia Commons. */
+          credit: z.string().max(200).default(''),
+        }),
+      )
       .max(16)
       .default([]),
   }),
@@ -113,12 +122,12 @@ const L = (es: string, en: string): LocalizedText => ({ es, en });
 
 /**
  * What the page says before the admin has saved anything. Deliberately only claims that
- * José has given or the repository already states (Cuenca, sport and nature, the Canon
+ * José has given or the repository already states (Cuenca, sport only, the Canon
  * EOS 80D in his portrait, his Instagram) — nothing invented for José to have to retract.
  */
 export const DEFAULT_HOME_CONTENT: HomeContent = {
   hero: {
-    eyebrow: L('Fotografía deportiva y de naturaleza — Cuenca, Ecuador', 'Sport & nature photography — Cuenca, Ecuador'),
+    eyebrow: L('Fotografía deportiva — Cuenca, Ecuador', 'Sports photography — Cuenca, Ecuador'),
     title: L('José Valdiviezo', 'José Valdiviezo'),
     tagline: L(
       'El instante decisivo, la luz exacta. Fotografías que cuentan tu historia en movimiento.',
@@ -162,8 +171,8 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         image: emptyImage(),
       },
       {
-        title: L('Paisaje y vida silvestre', 'Landscape & wildlife'),
-        body: L('Impresiones y licencias de un portafolio construido con paciencia y luz natural.', 'Prints and licences from a portfolio built on patience and natural light.'),
+        title: L('Clubes, equipos y marcas', 'Clubs, teams & brands'),
+        body: L('Contenido deportivo para redes, patrocinadores y campañas: imágenes con energía que venden.', 'Sports content for social media, sponsors and campaigns: images with energy that sell.'),
         image: emptyImage(),
       },
     ],
@@ -177,11 +186,11 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         name: 'José Valdiviezo',
         role: L('Fotógrafo principal', 'Lead photographer'),
         bio: L(
-          'Fotógrafo radicado en Cuenca, Ecuador. Su trabajo se centra en el deporte — el gesto del esfuerzo y la tensión de la competencia — y en un portafolio de paisaje y vida silvestre.',
-          'Photographer based in Cuenca, Ecuador. His work centres on sport — the gesture of effort and the tension of competition — alongside a landscape and wildlife portfolio.',
+          'Fotógrafo deportivo radicado en Cuenca, Ecuador. Persigue el instante decisivo: el gesto del esfuerzo, la tensión de la llegada y la emoción de cada competencia.',
+          'Sports photographer based in Cuenca, Ecuador. He chases the decisive instant: the shape of effort, the tension of the finish and the emotion of every competition.',
         ),
-        specialties: L('Deporte, Naturaleza, Retrato', 'Sport, Nature, Portrait'),
-        portrait: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'bw' },
+        specialties: L('Running, Ciclismo, Triatlón, Retrato deportivo', 'Running, Cycling, Triathlon, Athlete portraits'),
+        portrait: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'color' },
         instagram: 'pepe_photo_wildlife',
         email: 'luisj.valdiviezo20@gmail.com',
       },
@@ -197,13 +206,15 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         name: 'Canon EOS 80D',
         category: L('Cámara', 'Camera'),
         description: L('Sensor APS-C de 24 MP, ráfaga de 7 fps y enfoque Dual Pixel para la acción.', '24 MP APS-C sensor, 7 fps bursts and Dual Pixel autofocus for action.'),
-        image: emptyImage(),
+        image: { photoId: null, assetKey: '/home/gear-canon-80d.webp', treatment: 'color' },
+        credit: 'Foto: MKFI, Wikimedia Commons (dominio público)',
       },
       {
         name: 'Canon EF 75-300mm f/4-5.6',
         category: L('Lente', 'Lens'),
-        description: L('Teleobjetivo zoom para acercarse a la acción y a la vida silvestre sin perturbarla.', 'Telephoto zoom to get close to the action and to wildlife without disturbing it.'),
-        image: emptyImage(),
+        description: L('Teleobjetivo zoom para llegar a la acción desde la línea de carrera y congelar cada gesto.', 'Telephoto zoom to reach the action from the side of the course and freeze every gesture.'),
+        image: { photoId: null, assetKey: '/home/gear-canon-ef-75-300.webp', treatment: 'color' },
+        credit: 'Foto: greyfiveys, Wikimedia Commons, CC BY-SA 4.0 (fondo eliminado)',
       },
     ],
   },
