@@ -28,7 +28,7 @@ const walk = (v: unknown) => {
   }
 };
 walk(content);
-const assetUrls = Object.fromEntries([...assetKeys].map((k) => [k, storage.publicUrl(k)]));
+const assetUrls = Object.fromEntries([...assetKeys].map((k) => [k, k.startsWith('/') ? k : storage.publicUrl(k)]));
 
 const boot: { content: HomeContent; photos: typeof photos; assetUrls: Record<string, string> } = { content, photos, assetUrls };
 ---

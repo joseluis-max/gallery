@@ -353,6 +353,12 @@ const afterAuth = encodeURIComponent(`/${lang}/gallery`);
                 <div class="h-gear-media">
                   {e.resolved ? (
                     <HomeImage image={e.resolved} sizes="(min-width: 768px) 30vw, 80vw" imgClass="h-contain" alt={e.name} />
+                  ) : /lens|lente|objetiv/i.test(`${e.category.en} ${e.category.es} ${e.name}`) ? (
+                    <svg class="h-gear-icon" viewBox="0 0 64 64" aria-hidden="true">
+                      <rect x="8" y="20" width="44" height="24" rx="4" />
+                      <path d="M52 24h4v16h-4M16 20v24M24 20v24M36 20v24" />
+                      <ellipse cx="8" cy="32" rx="3" ry="12" />
+                    </svg>
                   ) : (
                     <svg class="h-gear-icon" viewBox="0 0 64 64" aria-hidden="true">
                       <rect x="6" y="18" width="52" height="34" rx="6" />

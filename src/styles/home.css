@@ -341,13 +341,45 @@ body[data-immersive] > footer {
     filter: blur(10px);
   }
 }
-/* With a cutout, the name sits *behind* the subject. */
+/* With a cutout: the subject stands on the right, the name runs behind him from the left,
+   and the copy takes the left column. */
+.home .h-hero:has(.h-hero-cutout) .h-hero-stage {
+  place-items: center start;
+}
 .home .h-hero:has(.h-hero-cutout) .h-hero-title {
   z-index: 0;
-  margin-top: -30vh;
+  align-items: flex-start;
+  margin: -22vh 0 0 var(--pad);
+}
+.home .h-hero:has(.h-hero-cutout) .h-line:nth-child(2) {
+  margin-left: 0.35em;
 }
 .home .h-hero:has(.h-hero-cutout) .h-hero-cutout {
   z-index: 1;
+  justify-content: flex-end;
+  padding-right: 3vw;
+  height: 94%;
+}
+.home .h-hero:has(.h-hero-cutout) .h-hero-cutout .hi {
+  width: auto;
+  aspect-ratio: 1062 / 1226;
+  height: 100%;
+  /* A cold rim light so a studio cutout belongs to a navy night scene. */
+  filter: drop-shadow(-14px 0 28px #3b6dff55) drop-shadow(0 40px 60px #000c) contrast(1.05) saturate(0.92);
+}
+.home .h-hero:has(.h-hero-cutout) .h-hero-cutout img {
+  /* Fades the cropped bottom edge into the page instead of a hard cut. */
+  -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+}
+.home .h-hero:has(.h-hero-cutout) .h-hero-copy {
+  right: auto;
+  max-width: min(40rem, 48vw);
+  grid-template-columns: 1fr;
+}
+.home .h-hero:has(.h-hero-cutout) .h-hero-copy .h-ctas {
+  grid-row: auto;
+  margin-top: 0.5rem;
 }
 .home .h-hero-copy {
   position: absolute;
@@ -1142,6 +1174,20 @@ body[data-immersive] > footer {
   .home .h-hero-title {
     font-size: 18vw;
   }
+  .home .h-hero:has(.h-hero-cutout) .h-hero-cutout {
+    height: 52%;
+    bottom: 32%;
+    justify-content: center;
+    padding: 0;
+  }
+  .home .h-hero:has(.h-hero-cutout) .h-hero-title {
+    margin-top: -64vh;
+    font-size: 16vw;
+  }
+  .home .h-hero:has(.h-hero-cutout) .h-hero-copy {
+    max-width: none;
+    right: var(--pad);
+  }
 }
 
 /* ── Reduced motion: everything at rest, nothing pinned ──────────────────── */
@@ -1180,4 +1226,7 @@ body[data-immersive] > footer {
     transform: none;
     opacity: 1;
   }
+}
+.home .h-hero:has(.h-hero-cutout) .h-scroll-cue {
+  display: none;
 }

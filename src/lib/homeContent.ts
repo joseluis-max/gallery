@@ -113,8 +113,8 @@ const L = (es: string, en: string): LocalizedText => ({ es, en });
 
 /**
  * What the page says before the admin has saved anything. Deliberately only claims that
- * are already true elsewhere in the repository (Cuenca, sport and nature, the A7 III the
- * upload limits were sized for) — nothing invented for José to have to retract.
+ * José has given or the repository already states (Cuenca, sport and nature, the Canon
+ * EOS 80D in his portrait, his Instagram) — nothing invented for José to have to retract.
  */
 export const DEFAULT_HOME_CONTENT: HomeContent = {
   hero: {
@@ -125,7 +125,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
       'The decisive instant, the exact light. Photographs that tell your story in motion.',
     ),
     background: emptyImage(),
-    cutout: emptyImage(),
+    cutout: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'color' },
     primaryCta: { label: L('Explorar la galería', 'Explore the gallery'), href: '/{lang}/gallery' },
     secondaryCta: { label: L('Contratar cobertura', 'Book a shoot'), href: '#contacto' },
   },
@@ -181,8 +181,8 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
           'Photographer based in Cuenca, Ecuador. His work centres on sport — the gesture of effort and the tension of competition — alongside a landscape and wildlife portfolio.',
         ),
         specialties: L('Deporte, Naturaleza, Retrato', 'Sport, Nature, Portrait'),
-        portrait: emptyImage(),
-        instagram: '',
+        portrait: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'bw' },
+        instagram: 'pepe_photo_wildlife',
         email: '',
       },
     ],
@@ -194,9 +194,15 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
     intro: L('Cuerpos y lentes elegidos para la velocidad y la luz difícil.', 'Bodies and glass chosen for speed and difficult light.'),
     items: [
       {
-        name: 'Sony α7 III',
+        name: 'Canon EOS 80D',
         category: L('Cámara', 'Camera'),
-        description: L('Sensor full-frame de 24 MP, enfoque rápido y gran rango dinámico.', '24 MP full-frame sensor, fast autofocus and wide dynamic range.'),
+        description: L('Sensor APS-C de 24 MP, ráfaga de 7 fps y enfoque Dual Pixel para la acción.', '24 MP APS-C sensor, 7 fps bursts and Dual Pixel autofocus for action.'),
+        image: emptyImage(),
+      },
+      {
+        name: 'Teleobjetivo zoom Canon',
+        category: L('Lente', 'Lens'),
+        description: L('Para acercarse a la acción y a la vida silvestre sin perturbarla.', 'To get close to the action and to wildlife without disturbing it.'),
         image: emptyImage(),
       },
     ],
@@ -209,7 +215,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
     body: L('¿Organizas una competencia o necesitas una sesión? Escríbeme y conversemos.', 'Organising a race or need a shoot? Write to me and let’s talk.'),
     email: '',
     whatsapp: '',
-    instagram: '',
+    instagram: 'pepe_photo_wildlife',
   },
   music: { enabled: false, assetKey: null, title: '', volume: 0.5 },
 };
@@ -279,7 +285,9 @@ export function resolveImage(
   lang: 'es' | 'en',
 ): ResolvedImage | null {
   if (slot.assetKey) {
-    return { src: storage.publicUrl(slot.assetKey), alt: '', treatment: slot.treatment };
+    // A leading slash is a file shipped with the site (public/), used by the defaults.
+    const src = slot.assetKey.startsWith('/') ? slot.assetKey : storage.publicUrl(slot.assetKey);
+    return { src, alt: '', treatment: slot.treatment };
   }
   if (slot.photoId) {
     const photo = photos.get(slot.photoId);
