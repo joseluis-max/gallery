@@ -7,9 +7,9 @@ import AuthMosaic from './AuthMosaic.astro';
 import type { PhotoDoc } from '../lib/photos';
 
 /**
- * The frame both sign-in and register sit in: a photograph on one side, the form on the
- * other. It exists as a component because the two pages were the same 40 lines of shell
- * with a different form inside, and a split screen doubles that.
+ * The frame both sign-in and register sit in: a full-screen mosaic of photographs with
+ * the form floating over it in a glass card. It exists as a component because the pages
+ * were the same 40 lines of shell with a different form inside.
  *
  * The photograph is a real published one, picked by the store rather than shipped as an
  * asset — this is a shop for photographs, and the sign-in screen was the one place that
@@ -34,21 +34,21 @@ const t = getDictionary(lang);
 
 const db = await getDb(getDbConfig());
 // The mosaic is sport first: photographs from competitions (featured ones before the
-// rest), then anything else published to fill up. An empty catalogue drops the picture
-// column rather than rendering an empty half-screen.
+// rest), then anything else published to fill up. An empty catalogue leaves the plain navy
+// backdrop.
 const photosCol = db.collection<PhotoDoc>('photos');
 const sport = await photosCol
   .find({ status: 'published', competitionId: { $ne: null } })
   .sort({ featured: -1, createdAt: -1, _id: 1 })
-  .limit(14)
+  .limit(24)
   .toArray();
 const filler =
-  sport.length >= 7
+  sport.length >= 12
     ? []
     : await photosCol
         .find({ status: 'published', _id: { $nin: sport.map((p) => p._id) } })
         .sort({ featured: -1, createdAt: -1, _id: 1 })
-        .limit(14 - sport.length)
+        .limit(24 - sport.length)
         .toArray();
 const mosaicPhotos = [...sport, ...filler];
 
@@ -61,17 +61,11 @@ const signInHref = `/${lang}/account/login?next=${encodeURIComponent(next)}`;
 const registerHref = `/${lang}/account/register?next=${encodeURIComponent(next)}`;
 ---
 
-<div class="grid min-h-[calc(100vh-73px)] md:grid-cols-[1fr_minmax(0,520px)]">
-  {
-    mosaicPhotos.length > 0 ? (
-      <AuthMosaic photos={mosaicPhotos} title={t.account.heroTitle} body={t.account.heroBody} />
-    ) : (
-      <aside class="hidden md:block"></aside>
-    )
-  }
+<div class="relative isolate flex min-h-[calc(100vh-73px)] overflow-hidden bg-[#040817]">
+  {mosaicPhotos.length > 0 && <AuthMosaic photos={mosaicPhotos} kicker={lang === 'es' ? 'José Valdiviezo · Fotografía deportiva' : 'José Valdiviezo · Sports photography'} title={t.account.heroTitle} body={t.account.heroBody} />}
 
-  <main class="flex flex-col px-6 py-10 md:px-12">
-    <div class="my-auto w-full max-w-sm">
+  <main class="relative z-10 flex w-full items-center justify-center px-4 py-10 sm:px-6 lg:justify-end lg:px-[clamp(2rem,6vw,6rem)]">
+    <div data-theme="dark" class="auth-card w-full max-w-[26rem] rounded-2xl border border-white/10 bg-[#071027]/75 p-7 text-ink shadow-[0_30px_80px_-20px_rgba(0,0,0,0.75)] ring-1 ring-[#7fb0ff]/10 backdrop-blur-xl backdrop-saturate-150 sm:p-9">
       <div class="flex gap-6 border-b border-border text-sm">
         <a
           href={signInHref}
@@ -123,3 +117,22 @@ const registerHref = `/${lang}/account/register?next=${encodeURIComponent(next)}
     </div>
   </main>
 </div>
+
+<style>
+  /* The card lands a beat after the shards start falling, so the photographs read first. */
+  .auth-card {
+    animation: auth-card-in 1s 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+    background-image: linear-gradient(160deg, rgb(127 176 255 / 0.08), transparent 40%);
+  }
+  @keyframes auth-card-in {
+    from {
+      opacity: 0;
+      transform: translateY(18px) scale(0.98);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .auth-card {
+      animation: none;
+    }
+  }
+</style>
