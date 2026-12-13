@@ -4,197 +4,346 @@ import { getPhotoImageUrls, getPhotoSrcset } from '../lib/photos';
 import { createStorage } from '../lib/config';
 
 /**
- * The sign-in screen's picture side: a mosaic of photographs cut into irregular shapes
- * that slowly breathe (each clip-path morphs between two polygons with the same number of
- * points, which is what lets the browser interpolate them), drift with the pointer, and
- * every few seconds swap one tile for another photograph from the pool.
+ * The sign-in screen's backdrop: the whole viewport shattered into triangles, each one a
+ * photograph, edge to edge with no gaps. The seams are hairlines drawn by an SVG on top.
+ * The form floats above all of it (see AuthLayout).
  *
- * Seven tiles on a 12×12 grid. Each tile's two polygons are authored by hand: diagonal
- * cuts that leave wedge-shaped gaps between neighbours, so the navy behind reads as a
- * deliberate seam rather than a gutter.
+ * The triangulation is a cols×rows grid whose interior vertices are nudged by a fixed
+ * pseudo-random offset, and every cell is split along one of its two diagonals in a
+ * checkerboard, which is what makes it read as cut glass rather than a tiled grid. It is
+ * computed here at render time, so the markup is plain absolutely-positioned boxes: each
+ * shard's box is its triangle's bounding box and its clip-path is the triangle relative
+ * to that box, so the photograph inside is framed by the shard, not by the whole screen.
+ *
+ * Motion: shards fold into place from the centre outwards, drift with the pointer at
+ * as one pane, the photographs zoom slowly, and every couple of seconds one shard
+ * flips over (Web Animations, so it never restarts the CSS entrance) to show another
+ * photograph from the pool.
  */
 interface Props {
   photos: PhotoDoc[];
+  kicker: string;
   title: string;
   body: string;
 }
 
-const { photos, title, body } = Astro.props;
+const { photos, kicker, title, body } = Astro.props;
 const storage = createStorage();
 
-const TILES = [
-  { area: '1 / 1 / 8 / 6', a: '0% 0%, 100% 6%, 92% 100%, 4% 88%', b: '4% 4%, 96% 0%, 100% 92%, 0% 100%' },
-  { area: '1 / 6 / 5 / 13', a: '6% 0%, 100% 0%, 100% 90%, 0% 100%', b: '0% 8%, 96% 0%, 92% 100%, 8% 86%' },
-  { area: '5 / 6 / 10 / 11', a: '25% 0%, 80% 4%, 100% 50%, 76% 100%, 20% 96%, 0% 48%', b: '20% 4%, 76% 0%, 96% 46%, 80% 96%, 24% 100%, 4% 54%' },
-  { area: '5 / 11 / 10 / 13', a: '50% 0%, 100% 22%, 100% 100%, 0% 100%, 0% 30%', b: '40% 4%, 100% 12%, 92% 96%, 6% 100%, 0% 20%' },
-  { area: '8 / 1 / 13 / 5', a: '0% 6%, 92% 0%, 100% 100%, 0% 94%', b: '8% 0%, 100% 8%, 90% 92%, 0% 100%' },
-  { area: '8 / 5 / 13 / 8', a: '50% 0%, 100% 40%, 80% 100%, 20% 100%, 0% 40%', b: '44% 6%, 100% 30%, 88% 94%, 12% 100%, 4% 30%' },
-  { area: '10 / 8 / 13 / 13', a: '0% 0%, 94% 12%, 100% 100%, 6% 90%', b: '8% 10%, 100% 0%, 92% 92%, 0% 100%' },
-];
+// Deterministic jitter: the same composition on every visit.
+type Pt = [number, number];
+function triangulate(cols: number, rows: number, seed: number): Pt[][] {
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const grid: Pt[][] = [];
+  for (let r = 0; r <= rows; r++) {
+    const row: Pt[] = [];
+    for (let c = 0; c <= cols; c++) {
+      const jx = c > 0 && c < cols ? (rand() - 0.5) * (100 / cols) * 0.7 : 0;
+      const jy = r > 0 && r < rows ? (rand() - 0.5) * (100 / rows) * 0.6 : 0;
+      row.push([(c / cols) * 100 + jx, (r / rows) * 100 + jy]);
+    }
+    grid.push(row);
+  }
+  const tris: Pt[][] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = grid[r][c], b = grid[r][c + 1], d = grid[r + 1][c], e = grid[r + 1][c + 1];
+      if ((r + c) % 2 === 0) tris.push([a, b, e], [a, e, d]);
+      else tris.push([a, b, d], [b, e, d]);
+    }
+  }
+  return tris;
+}
 
 const pool = photos.map((p) => {
   const urls = getPhotoImageUrls(p, storage);
   return { src: urls.webp, srcset: getPhotoSrcset(p, storage) ?? '' };
 });
-// Extra photographs beyond the seven on screen are what the tiles cycle through.
-const spare = pool.slice(TILES.length);
+
+// Step through the pool with a stride so neighbouring shards rarely share a photograph.
+const stride = pool.length % 5 === 0 ? 3 : 5;
+function layout(tris: Pt[][]) {
+  return {
+    edges: tris.map((t) => t.map((p) => p.map((n) => n.toFixed(2)).join(',')).join(' ')),
+    shards: tris.map((tri, i) => {
+      const xs = tri.map((p) => p[0]);
+      const ys = tri.map((p) => p[1]);
+      const left = Math.min(...xs), top = Math.min(...ys);
+      const w = Math.max(...xs) - left, h = Math.max(...ys) - top;
+      const clip = tri
+        .map(([x, y]) => `${(((x - left) / w) * 100).toFixed(2)}% ${(((y - top) / h) * 100).toFixed(2)}%`)
+        .join(', ');
+      const dist = Math.hypot(left + w / 2 - 50, top + h / 2 - 50);
+      const photo = pool.length ? pool[(i * stride) % pool.length] : null;
+      return { left, top, w, h, clip, dist, photo };
+    }),
+  };
+}
+
+// A landscape screen and a phone need different cuts: five columns on a phone turn
+// into slivers. Both are rendered; CSS shows the one that fits.
+const stages = [
+  { cls: 'tri-stage--wide', sizes: '30vw', ...layout(triangulate(5, 3, 11)) },
+  { cls: 'tri-stage--tall', sizes: '70vw', ...layout(triangulate(2, 4, 29)) },
+];
 ---
 
-<aside class="auth-mosaic relative hidden overflow-hidden md:block" data-auth-mosaic data-spare={JSON.stringify(spare)}>
-  <div class="am-grid">
-    {
-      TILES.map((tile, i) => {
-        const photo = pool[i % Math.max(pool.length, 1)];
-        return (
-          <div class="am-tile" data-depth={((i % 3) + 1) * 0.5} style={`grid-area:${tile.area};--a:polygon(${tile.a});--b:polygon(${tile.b});--i:${i}`}>
-            {photo && (
-              <img src={photo.src} srcset={photo.srcset || undefined} sizes="30vw" alt="" aria-hidden="true" loading={i < 3 ? 'eager' : 'lazy'} decoding="async" draggable="false" />
-            )}
+<div class="tri-mosaic" data-tri-mosaic data-spare={JSON.stringify(pool)} aria-hidden="true">
+  {
+    stages.map((stage) => (
+      <div class={`tri-stage ${stage.cls}`}>
+        {stage.shards.map((s, i) => (
+          <div class="tri" style={`left:${s.left.toFixed(2)}%;top:${s.top.toFixed(2)}%;width:${s.w.toFixed(2)}%;height:${s.h.toFixed(2)}%`}>
+            <div class="tri-face" style={`clip-path:polygon(${s.clip});--d:${Math.round(s.dist * 16)}ms;--i:${i}`}>
+              {s.photo && (
+                <img src={s.photo.src} srcset={s.photo.srcset || undefined} sizes={stage.sizes} alt="" loading="lazy" decoding="async" draggable="false" />
+              )}
+            </div>
           </div>
-        );
-      })
-    }
-  </div>
-  <div class="am-shade" aria-hidden="true"></div>
-  <div class="am-copy">
-    <p class="font-display text-3xl text-white">{title}</p>
-    <p class="mt-2 max-w-sm text-sm text-white/80">{body}</p>
-  </div>
-</aside>
+        ))}
+        <svg class="tri-lines" viewBox="0 0 100 100" preserveAspectRatio="none">
+          {stage.edges.map((e) => <polygon points={e} />)}
+        </svg>
+      </div>
+    ))
+  }
+  <div class="tri-shade"></div>
+</div>
+<div class="tri-copy hidden lg:block">
+  <p class="tri-kicker">{kicker}</p>
+  <p class="tri-title">{title}</p>
+  <p class="tri-body">{body}</p>
+</div>
 
 <style>
-  .auth-mosaic {
-    background:
-      radial-gradient(60% 50% at 30% 20%, #1b3a8f55, transparent 70%),
-      #040817;
+  .tri-mosaic {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #040817;
     --mx: 0;
     --my: 0;
   }
-  .am-grid {
+  /* The whole shattered pane moves as one with the pointer (moving shards separately
+     would open gaps between them); it is oversized so its edges never show. */
+  .tri-stage {
     position: absolute;
-    inset: 1.25rem;
-    display: grid;
-    grid-template: repeat(12, 1fr) / repeat(12, 1fr);
-    gap: 0.6rem;
+    inset: -3%;
+    transform: translate3d(calc(var(--mx) * -1.2%), calc(var(--my) * -1.2%), 0);
+    transition: transform 0.9s var(--ease-soft, ease-out);
   }
-  .am-tile {
-    position: relative;
+  .tri-stage--wide {
+    display: none;
+  }
+  @media (min-width: 768px) {
+    .tri-stage--wide {
+      display: block;
+    }
+    .tri-stage--tall {
+      display: none;
+    }
+  }
+  .tri {
+    position: absolute;
+    perspective: 1000px;
+    /* a hair of overscan so neighbouring shards overlap instead of leaving sub-pixel cracks */
+    margin: -1px;
+    padding: 1px;
+  }
+  .tri-face {
+    position: absolute;
+    inset: 0;
     overflow: hidden;
     background: #0b1734;
-    clip-path: var(--a);
-    animation:
-      am-in 1.3s cubic-bezier(0.16, 1, 0.3, 1) both,
-      am-morph 9s ease-in-out infinite alternate;
-    animation-delay: calc(var(--i) * 110ms), calc(1.3s + var(--i) * -1.7s);
-    transform: translate3d(calc(var(--mx) * var(--depth, 1) * -10px), calc(var(--my) * var(--depth, 1) * -8px), 0);
-    transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+    animation: tri-in 1.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--d);
+    transform-origin: 50% 50%;
   }
-  .am-tile img {
+  .tri-face img {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    animation: am-kenburns 16s ease-in-out infinite alternate;
-    animation-delay: calc(var(--i) * -2.3s);
-    transition: opacity 1.2s ease;
+    filter: saturate(1.08) contrast(1.06) brightness(0.9);
+    animation: tri-zoom 20s ease-in-out infinite alternate;
+    animation-delay: calc(var(--i) * -1.7s);
   }
-  .am-tile img.am-next {
-    opacity: 0;
-  }
-  .am-tile::after {
-    /* a thin cold light along the cut edge */
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(135deg, #6ea8ff33, transparent 40%, transparent 70%, #050a1866);
-    pointer-events: none;
-  }
-  @keyframes am-in {
+  @keyframes tri-in {
     from {
       opacity: 0;
-      scale: 0.82;
-      rotate: -3deg;
+      transform: rotateX(75deg) rotateZ(-10deg) scale(0.55);
+      filter: brightness(2);
     }
   }
-  @keyframes am-morph {
-    to {
-      clip-path: var(--b);
-    }
-  }
-  @keyframes am-kenburns {
+  @keyframes tri-zoom {
     from {
-      transform: scale(1.08) translate(-1.5%, 1%);
+      transform: scale(1.05);
     }
     to {
-      transform: scale(1.22) translate(2%, -2%);
+      transform: scale(1.22) translate(-2%, -1.5%);
     }
   }
-  .am-shade {
+  .tri-lines {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to top, #040817f2 0%, #04081799 22%, transparent 50%);
+    width: 100%;
+    height: 100%;
     pointer-events: none;
+    animation: tri-lines-in 1.6s 0.9s ease both;
   }
-  .am-copy {
+  .tri-lines polygon {
+    fill: none;
+    stroke: #a9c6ff;
+    stroke-opacity: 0.3;
+    stroke-width: 1.25px;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+  }
+  @keyframes tri-lines-in {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Navy grade: keeps the photographs bright in the middle while the edges and the
+     corner with the headline sink into the brand colour. */
+  .tri-shade {
     position: absolute;
-    inset-inline: 0;
-    bottom: 0;
-    padding: 2rem;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(0deg, #040817f0 0%, #04081780 22%, transparent 50%),
+      linear-gradient(90deg, #04081799 0%, transparent 35%, transparent 60%, #040817a6 100%),
+      radial-gradient(120% 90% at 50% 40%, transparent 55%, #040817b3 100%);
+    mix-blend-mode: normal;
+  }
+  .tri-copy {
+    position: absolute;
+    left: clamp(1.5rem, 5vw, 4.5rem);
+    bottom: clamp(1.5rem, 7vh, 4.5rem);
+    max-width: min(34rem, calc(100% - 520px - 6rem));
+    z-index: 1;
+    pointer-events: none;
+    animation: tri-copy-in 1.2s 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .tri-kicker {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: #8fb6ff;
+  }
+  .tri-kicker::before {
+    content: '';
+    width: 2.5rem;
+    height: 1px;
+    background: currentColor;
+  }
+  .tri-title {
+    margin-top: 0.9rem;
+    font-family: var(--font-display);
+    font-size: clamp(2.2rem, 4vw, 3.8rem);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    color: #f4f8ff;
+    text-wrap: balance;
+    text-shadow: 0 2px 30px #040817;
+  }
+  .tri-body {
+    margin-top: 1rem;
+    max-width: 28rem;
+    font-size: 0.95rem;
+    line-height: 1.6;
+    color: #c8d5f2;
+    text-shadow: 0 1px 12px #040817;
+  }
+  @keyframes tri-copy-in {
+    from {
+      opacity: 0;
+      transform: translateY(1.5rem);
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    .am-tile,
-    .am-tile img {
+    .tri-face,
+    .tri-face img,
+    .tri-lines,
+    .tri-copy {
       animation: none;
+    }
+    .tri-stage {
+      transform: none;
     }
   }
 </style>
 
 <script>
-  // Pointer parallax and the slow photo rotation. Re-bound per page because the
-  // ClientRouter swaps <body>; torn down on the next swap.
   let stop: (() => void) | null = null;
   document.addEventListener('astro:page-load', () => {
-    const root = document.querySelector<HTMLElement>('[data-auth-mosaic]');
+    stop?.();
+    stop = null;
+    const root = document.querySelector<HTMLElement>('[data-tri-mosaic]');
     if (!root || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const tiles = [...root.querySelectorAll<HTMLElement>('.am-tile')];
-    tiles.forEach((t) => t.style.setProperty('--depth', t.dataset.depth ?? '1'));
+    const allFaces = [...root.querySelectorAll<HTMLElement>('.tri-face')];
 
+    let raf = 0;
     const move = (e: PointerEvent) => {
-      const r = root.getBoundingClientRect();
-      root.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
-      root.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        root.style.setProperty('--mx', ((e.clientX / innerWidth) * 2 - 1).toFixed(3));
+        root.style.setProperty('--my', ((e.clientY / innerHeight) * 2 - 1).toFixed(3));
+      });
     };
-    root.addEventListener('pointermove', move);
+    window.addEventListener('pointermove', move, { passive: true });
 
-    const spare: { src: string; srcset: string }[] = JSON.parse(root.dataset.spare || '[]');
-    let timer = 0;
-    if (spare.length) {
-      let k = 0;
-      timer = window.setInterval(() => {
-        const tile = tiles[Math.floor(Math.random() * tiles.length)];
-        const current = tile.querySelector('img');
-        if (!current) return;
-        const nextPhoto = spare[k++ % spare.length];
-        const next = current.cloneNode() as HTMLImageElement;
-        next.classList.add('am-next');
-        next.src = nextPhoto.src;
-        if (nextPhoto.srcset) next.srcset = nextPhoto.srcset;
-        else next.removeAttribute('srcset');
-        next.onload = () => {
-          tile.appendChild(next);
-          requestAnimationFrame(() => next.classList.remove('am-next'));
+    // Each shard flips to a photograph it is not already showing. The pool is every
+    // photograph the server sent, so with few photographs the mosaic still changes.
+    const pool: { src: string; srcset: string }[] = JSON.parse(root.dataset.spare || '[]');
+    let k = Math.floor(Math.random() * Math.max(pool.length, 1));
+    let last = -1;
+    const flip = () => {
+      if (pool.length < 2 || document.hidden) return;
+      // only the stage that is on screen (the other is display:none)
+      const faces = allFaces.filter((f) => f.offsetParent !== null);
+      if (!faces.length) return;
+      let n = Math.floor(Math.random() * faces.length);
+      if (n === last) n = (n + 1) % faces.length;
+      last = n;
+      const face = faces[n];
+      const img = face.querySelector('img');
+      if (!img) return;
+      let pick = pool[k++ % pool.length];
+      if (img.currentSrc.endsWith(pick.src) || img.src.endsWith(pick.src)) pick = pool[k++ % pool.length];
+      const pre = new Image();
+      pre.src = pick.src;
+      pre.decode().then(
+        () => {
+          const turn = Math.random() < 0.5 ? 'rotateY' : 'rotateX';
+          const anim = face.animate(
+            [
+              { transform: `${turn}(0deg)`, filter: 'brightness(1)' },
+              { transform: `${turn}(90deg)`, filter: 'brightness(1.8)', offset: 0.5 },
+              { transform: `${turn}(0deg)`, filter: 'brightness(1)' },
+            ],
+            { duration: 1200, easing: 'cubic-bezier(0.65, 0, 0.35, 1)' },
+          );
           setTimeout(() => {
-            // the photo it replaced goes back into the pool
-            spare.push({ src: current.currentSrc || current.src, srcset: current.getAttribute('srcset') ?? '' });
-            current.remove();
-          }, 1300);
-        };
-      }, 3200);
-    }
+            if (pick.srcset) img.srcset = pick.srcset;
+            else img.removeAttribute('srcset');
+            img.src = pick.src;
+          }, 600);
+          anim.finished.catch(() => {});
+        },
+        () => {},
+      );
+    };
+    const timer = window.setInterval(flip, 1900);
+
     stop = () => {
-      root.removeEventListener('pointermove', move);
+      window.removeEventListener('pointermove', move);
       clearInterval(timer);
+      cancelAnimationFrame(raf);
     };
   });
   document.addEventListener('astro:before-swap', () => {
