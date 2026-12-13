@@ -216,6 +216,16 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         image: { photoId: null, assetKey: '/home/gear-canon-ef-75-300.webp', treatment: 'color' },
         credit: 'Foto: greyfiveys, Wikimedia Commons, CC BY-SA 4.0 (fondo eliminado)',
       },
+      {
+        name: 'Sony α7 III',
+        category: L('Cámara', 'Camera'),
+        description: L(
+          'Full frame de 24 MP, ráfaga de 10 fps y 693 puntos de enfoque que siguen al deportista en toda la escena.',
+          '24 MP full frame, 10 fps bursts and 693 autofocus points that track the athlete across the frame.',
+        ),
+        image: { photoId: null, assetKey: null, treatment: 'color' },
+        credit: '',
+      },
     ],
   },
   stats: { enabled: true, showLiveCounts: true, items: [] },
