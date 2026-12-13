@@ -340,7 +340,7 @@ export const es: Dictionary = {
   },
   home: {
     heroTitle: 'José Valdiviezo',
-    heroSubtitle: 'Fotografía deportiva — Cuenca, Ecuador',
+    heroSubtitle: 'Fotografía deportiva — Ecuador',
     heroBody: 'Cada competencia se publica como su propia galería, para que quienes corrieron puedan encontrarse.',
     featuredTitle: 'Selección destacada',
     viewGallery: 'Ver todas las fotografías',
@@ -422,12 +422,12 @@ export const es: Dictionary = {
     title: 'Acerca de José',
     eyebrow: 'Acerca de',
     contactTitle: 'Contacto',
-    contactLocation: 'Cuenca, Ecuador',
+    contactLocation: 'Ecuador',
     contactInvite: '¿Organizas una competencia? Escríbeme para cubrirla.',
     portfolioNote: 'Del portafolio — fotografía deportiva.',
     // BORRADOR — pendiente de revisión de José. Escrito a propósito sin premios, clientes
     // ni años de experiencia: nada aquí afirma algo que no se pueda verificar.
-    body: 'José Valdiviezo es un fotógrafo radicado en Cuenca, Ecuador. Su trabajo se centra en la fotografía deportiva: el instante decidido, el gesto del esfuerzo y la tensión de la competencia. Cada competencia se publica como una galería propia, para que quienes participaron puedan encontrar sus fotografías. También trabaja con atletas, clubes y marcas que buscan imágenes deportivas con carácter.',
+    body: 'José Valdiviezo es un fotógrafo radicado en Ecuador. Su trabajo se centra en la fotografía deportiva: el instante decidido, el gesto del esfuerzo y la tensión de la competencia. Cada competencia se publica como una galería propia, para que quienes participaron puedan encontrar sus fotografías. También trabaja con atletas, clubes y marcas que buscan imágenes deportivas con carácter.',
   },
   cart: {
     title: 'Carrito',

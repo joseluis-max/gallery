@@ -1,7 +1,7 @@
 # José Valdiviezo — Photography Gallery & Print Shop
 
 A white, minimalist, bilingual (es/en) Astro storefront for a wildlife and nature
-photographer based in Cuenca, Ecuador. Sells physical prints in customer-chosen sizes and
+photographer based in Ecuador. Sells physical prints in customer-chosen sizes and
 digital downloads, with customer accounts, and a full admin panel for uploads, catalog,
 orders, customers, analytics, and settings.
 

@@ -122,12 +122,12 @@ const L = (es: string, en: string): LocalizedText => ({ es, en });
 
 /**
  * What the page says before the admin has saved anything. Deliberately only claims that
- * José has given or the repository already states (Cuenca, sport only, the Canon
+ * José has given or the repository already states (Ecuador, sport only, the Canon
  * EOS 80D in his portrait, his Instagram) — nothing invented for José to have to retract.
  */
 export const DEFAULT_HOME_CONTENT: HomeContent = {
   hero: {
-    eyebrow: L('Fotografía deportiva — Cuenca, Ecuador', 'Sports photography — Cuenca, Ecuador'),
+    eyebrow: L('Fotografía deportiva — Ecuador', 'Sports photography — Ecuador'),
     title: L('José Valdiviezo', 'José Valdiviezo'),
     tagline: L(
       'El instante decisivo, la luz exacta. Fotografías que cuentan tu historia en movimiento.',
@@ -186,8 +186,8 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         name: 'José Valdiviezo',
         role: L('Fotógrafo principal', 'Lead photographer'),
         bio: L(
-          'Fotógrafo deportivo radicado en Cuenca, Ecuador. Persigue el instante decisivo: el gesto del esfuerzo, la tensión de la llegada y la emoción de cada competencia.',
-          'Sports photographer based in Cuenca, Ecuador. He chases the decisive instant: the shape of effort, the tension of the finish and the emotion of every competition.',
+          'Fotógrafo deportivo radicado en Ecuador. Persigue el instante decisivo: el gesto del esfuerzo, la tensión de la llegada y la emoción de cada competencia.',
+          'Sports photographer based in Ecuador. He chases the decisive instant: the shape of effort, the tension of the finish and the emotion of every competition.',
         ),
         specialties: L('Running, Ciclismo, Triatlón, Retrato deportivo', 'Running, Cycling, Triathlon, Athlete portraits'),
         portrait: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'color' },
