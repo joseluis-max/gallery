@@ -15,7 +15,7 @@ export const en: Dictionary = {
   },
   home: {
     heroTitle: 'José Valdiviezo',
-    heroSubtitle: 'Sports Photography — Cuenca, Ecuador',
+    heroSubtitle: 'Sports Photography — Ecuador',
     heroBody: 'Every competition is published as its own gallery, so the people who were there can find themselves in it.',
     featuredTitle: 'Featured selection',
     viewGallery: 'View all photographs',
@@ -97,12 +97,12 @@ export const en: Dictionary = {
     title: 'About José',
     eyebrow: 'About',
     contactTitle: 'Contact',
-    contactLocation: 'Cuenca, Ecuador',
+    contactLocation: 'Ecuador',
     contactInvite: 'Organising a competition? Write to me about covering it.',
     portfolioNote: 'From the portfolio — sports photography.',
     // DRAFT — pending José's review. Deliberately written without awards, clients or
     // years of experience: nothing here claims anything that can't be verified.
-    body: "José Valdiviezo is a photographer based in Cuenca, Ecuador. His work centres on sports photography — the decisive moment, the shape of real effort, the tension of a close finish. Every competition is published as its own gallery, so the people who were there can find themselves in it. He also works with athletes, clubs and brands who want sports images with character.",
+    body: "José Valdiviezo is a photographer based in Ecuador. His work centres on sports photography — the decisive moment, the shape of real effort, the tension of a close finish. Every competition is published as its own gallery, so the people who were there can find themselves in it. He also works with athletes, clubs and brands who want sports images with character.",
   },
   cart: {
     title: 'Cart',
