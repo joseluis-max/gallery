@@ -17,6 +17,12 @@ const storage = createStorage();
 // a chip can never lead to an empty page.
 const [photos, tags] = await Promise.all([getGridPhotos(db, { competitionId: null, tag: activeTag }), getPortfolioTags(db)]);
 
+// Hidden while empty (see lib/portfolioVisibility): with no filter applied and nothing
+// published, send the visitor to the competitions rather than show a blank page.
+if (photos.length === 0 && !activeTag) {
+  return Astro.redirect(`/${lang}/competitions`, 302);
+}
+
 const cart = (await Astro.session?.get('cart')) ?? [];
 const cartLineByPhotoId = new Map(cart.map((item) => [item.photoId, item.lineId]));
 

@@ -7,6 +7,7 @@ import TileTransition from '../components/TileTransition.astro';
 import WatermarkStyles from '../components/WatermarkStyles.astro';
 import { getDictionary } from '../lib/i18n';
 import { loadNavCompetitions } from '../lib/navCompetitions';
+import { loadHasPortfolio } from '../lib/portfolioVisibility';
 import '../styles/global.css';
 
 interface Props {
@@ -32,6 +33,8 @@ const t = getDictionary(lang);
 // It never rejects — a database blip degrades the dropdown to a plain link rather than
 // 500ing the error page that would have to report the problem.
 const navCompetitionsPromise = Astro.locals.navCompetitions ?? loadNavCompetitions();
+// The portfolio link is hidden while the portfolio is empty (see lib/portfolioVisibility).
+const hasPortfolioPromise = Astro.locals.hasPortfolio ?? loadHasPortfolio();
 
 // The header link is the only difference an anonymous visitor sees: "Sign in" points at
 // the same /account route, which redirects them to the sign-in form.
@@ -45,6 +48,7 @@ const cartCount = ((await Astro.session?.get('cart')) ?? []).length;
 // lands on the sign-in page) rather than a dropdown of names. The promise is still awaited:
 // it never rejects, and this keeps it from being left dangling.
 const navCompetitionsLoaded = await navCompetitionsPromise;
+const hasPortfolio = await hasPortfolioPromise;
 const navCompetitions = sessionUser ? navCompetitionsLoaded : [];
 
 const LOCALES = ['es', 'en'] as const;
@@ -150,7 +154,7 @@ const alternates = LOCALES.map((locale) => ({
             <a href={`/${lang}/competitions`} class="transition-colors hover:text-ink">{t.nav.competitions}</a>
           )}
 
-          <a href={`/${lang}/portfolio`} class="transition-colors hover:text-ink">{t.nav.portfolio}</a>
+          {hasPortfolio && <a href={`/${lang}/portfolio`} class="transition-colors hover:text-ink">{t.nav.portfolio}</a>}
           <a href={`/${lang}/about`} class="transition-colors hover:text-ink">{t.nav.about}</a>
           {/* Icons on the two nav items that are *actions* rather than places — the rest
               stay text, so the icons mean something instead of decorating everything. */}
@@ -206,7 +210,9 @@ const alternates = LOCALES.map((locale) => ({
                   {competition.name[lang]}
                 </a>
               ))}
-              <a href={`/${lang}/portfolio`} class="mt-1 block rounded-md px-3 py-2 hover:bg-border hover:text-ink">{t.nav.portfolio}</a>
+              {hasPortfolio && (
+                <a href={`/${lang}/portfolio`} class="mt-1 block rounded-md px-3 py-2 hover:bg-border hover:text-ink">{t.nav.portfolio}</a>
+              )}
               <a href={`/${lang}/gallery`} class="block rounded-md px-3 py-2 hover:bg-border hover:text-ink">{t.nav.allPhotographs}</a>
               <a href={`/${lang}/about`} class="block rounded-md px-3 py-2 hover:bg-border hover:text-ink">{t.nav.about}</a>
               <a href={`/${lang}/account`} class="block rounded-md px-3 py-2 hover:bg-border hover:text-ink">

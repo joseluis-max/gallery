@@ -7,6 +7,7 @@ import { getDbConfig, getPublicSiteUrl } from './lib/config';
 import { isForbiddenCrossOriginRequest } from './lib/csrf';
 import { getDb } from './lib/db';
 import { loadNavCompetitions } from './lib/navCompetitions';
+import { loadHasPortfolio } from './lib/portfolioVisibility';
 import { findActiveUserById, isAdmin } from './lib/users';
 
 /** PUBLIC_SITE_URL is inlined at build time and cannot move while the process is alive, so
@@ -158,6 +159,7 @@ async function handleRequest(context: APIContext, next: MiddlewareNext): Promise
   // result (BaseLayout shows them a plain link), and the promise cannot reject.
   if (request.method === 'GET' && 'lang' in context.params) {
     context.locals.navCompetitions = loadNavCompetitions();
+    context.locals.hasPortfolio = loadHasPortfolio();
   }
 
   // `i18nMiddleware`'s declared type permits returning `void` (the generic
