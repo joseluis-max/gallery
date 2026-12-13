@@ -11,6 +11,7 @@ import { getDb } from '../lib/db';
 import { fulfilOrder } from '../lib/fulfilment';
 import { processOriginal } from '../lib/images';
 import { buildTransferRejectedEmail } from '../lib/orderEmail';
+import { getHomeContent, homeContentSchema, saveHomeContent as persistHomeContent } from '../lib/homeContent';
 import { getOrderById } from '../lib/orders';
 import { putPhotoVariants, publicObjectKeys, type PhotoDoc } from '../lib/photos';
 import { serializeForAction } from '../lib/serialize';
@@ -663,6 +664,20 @@ export const admin = {
       await writeAuditLog(db, { actor: await actorEmail(context), action: 'pricing.update', targetType: 'settings', targetId: 'singleton', before, after });
 
       return { ok: true };
+    },
+  }),
+
+  /** The whole home page in one replace — see lib/homeContent.ts for why it is one
+   *  document. The schema is the same one the page parses with on the way out. */
+  saveHomeContent: defineAdminAction({
+    accept: 'json',
+    input: homeContentSchema,
+    handler: async (input, context) => {
+      const db = await getDb(getDbConfig());
+      const before = await getHomeContent(db);
+      const after = await persistHomeContent(db, input);
+      await writeAuditLog(db, { actor: await actorEmail(context), action: 'home.update', targetType: 'homeContent', targetId: 'singleton', before, after });
+      return { ok: true, updatedAt: after.updatedAt.toISOString() };
     },
   }),
 

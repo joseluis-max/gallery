@@ -1,0 +1,30 @@
+---
+import type { ResolvedImage } from '../../lib/homeContent';
+
+interface Props {
+  image: ResolvedImage;
+  class?: string;
+  imgClass?: string;
+  sizes?: string;
+  eager?: boolean;
+  alt?: string;
+}
+
+const { image, class: className = '', imgClass = '', sizes = '100vw', eager = false, alt } = Astro.props;
+---
+
+{/* The treatment is a CSS layer over an untouched file, so the admin can switch an image
+    between colour, black-and-white and navy duotone without re-uploading anything. */}
+<span class:list={['hi', `hi-${image.treatment}`, className]}>
+  <img
+    src={image.src}
+    srcset={image.srcset}
+    sizes={image.srcset ? sizes : undefined}
+    alt={alt ?? image.alt}
+    loading={eager ? 'eager' : 'lazy'}
+    fetchpriority={eager ? 'high' : undefined}
+    decoding="async"
+    draggable="false"
+    class={imgClass}
+  />
+</span>

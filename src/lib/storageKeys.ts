@@ -24,6 +24,10 @@ const CONTENT_TYPES: Record<string, string> = {
   png: 'image/png',
   tif: 'image/tiff',
   tiff: 'image/tiff',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
 };
 
 export function contentTypeForKey(key: string): string {

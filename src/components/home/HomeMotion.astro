@@ -1,0 +1,208 @@
+---
+/**
+ * The home page's motion engine. It measures and writes CSS custom properties; every
+ * visual decision is in styles/home.css.
+ *
+ *   [data-progress="sticky"]  --p: 0 → 1 across the section's pinned scroll distance
+ *   [data-progress="view"]    --p: 0 → 1 from entering the bottom to leaving the top
+ *   [data-showcase]           --shift (px the track must travel) and per-card --d/--ad
+ *   [data-hero]               --mx/--my: pointer position, -1 → 1
+ *   [data-tilt]               --rx/--ry: degrees, following the pointer over the card
+ *   [data-count]              counts up from 0 when it scrolls into view
+ *   [data-sound]              the music toggle — audio only ever starts on a click
+ *   body.is-scrolled          the floating header gains its backdrop
+ *
+ * Runs on `astro:page-load` and tears itself down on `astro:before-swap`, because the
+ * ClientRouter keeps this module alive across navigations.
+ */
+---
+
+<script>
+  type Cleanup = () => void;
+  let cleanups: Cleanup[] = [];
+
+  const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+
+  function init() {
+    const home = document.querySelector<HTMLElement>('[data-home]');
+    if (!home) return;
+
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const on = <K extends keyof WindowEventMap>(t: Window, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
+      t.addEventListener(type, fn as EventListener, opts);
+      cleanups.push(() => t.removeEventListener(type, fn as EventListener));
+    };
+
+    // ── Sound (allowed under reduced motion: it is the visitor's own choice) ──
+    const sound = home.querySelector<HTMLElement>('[data-sound]');
+    if (sound) {
+      const audio = sound.querySelector<HTMLAudioElement>('[data-sound-audio]')!;
+      const btn = sound.querySelector<HTMLButtonElement>('[data-sound-toggle]')!;
+      const label = sound.querySelector<HTMLElement>('[data-sound-label]')!;
+      const target = Number(sound.dataset.volume ?? 0.5);
+      let fade = 0;
+      const ramp = (to: number, done?: () => void) => {
+        cancelAnimationFrame(fade);
+        const from = audio.volume;
+        const start = performance.now();
+        const step = (now: number) => {
+          const k = clamp((now - start) / 900);
+          audio.volume = from + (to - from) * k;
+          if (k < 1) fade = requestAnimationFrame(step);
+          else done?.();
+        };
+        fade = requestAnimationFrame(step);
+      };
+      const set = (playing: boolean) => {
+        btn.setAttribute('aria-pressed', String(playing));
+        label.textContent = (playing ? btn.dataset.on : btn.dataset.off) ?? '';
+      };
+      btn.addEventListener('click', async () => {
+        if (audio.paused) {
+          audio.volume = 0;
+          try {
+            await audio.play();
+            set(true);
+            ramp(target);
+          } catch {
+            set(false);
+          }
+        } else {
+          set(false);
+          ramp(0, () => audio.pause());
+        }
+      });
+      cleanups.push(() => {
+        cancelAnimationFrame(fade);
+        audio.pause();
+      });
+    }
+
+    // ── Header backdrop ──
+    const header = () => document.body.classList.toggle('is-scrolled', scrollY > 40);
+    header();
+    on(window, 'scroll', header, { passive: true });
+    cleanups.push(() => document.body.classList.remove('is-scrolled'));
+
+    // ── Counters ──
+    const counters = home.querySelectorAll<HTMLElement>('[data-count]');
+    if (counters.length && 'IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          io.unobserve(entry.target);
+          const el = entry.target as HTMLElement;
+          const end = Number(el.dataset.count);
+          if (reduce || !Number.isFinite(end)) continue;
+          const start = performance.now();
+          const tick = (now: number) => {
+            const k = clamp((now - start) / 1600);
+            el.textContent = Math.round(end * (1 - Math.pow(1 - k, 4))).toLocaleString();
+            if (k < 1) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+      });
+      counters.forEach((el) => io.observe(el));
+      cleanups.push(() => io.disconnect());
+    }
+
+    if (reduce) return;
+
+    // ── Scroll-linked progress ──
+    const sections = [...home.querySelectorAll<HTMLElement>('[data-progress]')];
+    const showcase = home.querySelector<HTMLElement>('[data-showcase]');
+    const track = showcase?.querySelector<HTMLElement>('[data-track]');
+    const cards = showcase ? [...showcase.querySelectorAll<HTMLElement>('[data-card]')] : [];
+
+    const measure = () => {
+      if (showcase && track) showcase.style.setProperty('--shift', String(Math.max(0, track.scrollWidth - innerWidth)));
+    };
+    measure();
+    on(window, 'resize', measure);
+    // Fonts and lazy images change the track's width after first measure.
+    document.fonts?.ready.then(measure);
+    track?.querySelectorAll('img').forEach((img) => img.addEventListener('load', measure, { once: true }));
+
+    let lastY = scrollY;
+    let skew = 0;
+    let frame = 0;
+    const loop = () => {
+      const vh = innerHeight;
+      for (const el of sections) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < -vh || r.top > vh * 2) continue;
+        const p = el.dataset.progress === 'sticky' ? clamp(-r.top / Math.max(1, r.height - vh)) : clamp((vh - r.top) / (r.height + vh));
+        el.style.setProperty('--p', p.toFixed(4));
+      }
+      if (cards.length) {
+        const mid = innerWidth / 2;
+        for (const card of cards) {
+          const r = card.getBoundingClientRect();
+          const d = clamp((r.left + r.width / 2 - mid) / (innerWidth * 0.6), -1, 1);
+          card.style.setProperty('--d', d.toFixed(3));
+          card.style.setProperty('--ad', Math.abs(d).toFixed(3));
+        }
+      }
+      // The marquee leans into fast scrolling and straightens as it settles.
+      const v = scrollY - lastY;
+      lastY = scrollY;
+      skew += (clamp(v * 0.06, -4, 4) - skew) * 0.12;
+      home.style.setProperty('--skew', skew.toFixed(3));
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    cleanups.push(() => cancelAnimationFrame(frame));
+
+    // ── Hero pointer parallax ──
+    const hero = home.querySelector<HTMLElement>('[data-hero]');
+    if (hero && matchMedia('(pointer: fine)').matches) {
+      let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
+      const follow = () => {
+        x += (tx - x) * 0.08;
+        y += (ty - y) * 0.08;
+        hero.style.setProperty('--mx', x.toFixed(4));
+        hero.style.setProperty('--my', y.toFixed(4));
+        raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.001 ? requestAnimationFrame(follow) : 0;
+      };
+      const move = (e: PointerEvent) => {
+        tx = (e.clientX / innerWidth) * 2 - 1;
+        ty = (e.clientY / innerHeight) * 2 - 1;
+        if (!raf) raf = requestAnimationFrame(follow);
+      };
+      on(window, 'pointermove', move, { passive: true });
+      cleanups.push(() => cancelAnimationFrame(raf));
+    }
+
+    // ── Card tilt ──
+    if (matchMedia('(pointer: fine)').matches) {
+      for (const el of home.querySelectorAll<HTMLElement>('[data-tilt]')) {
+        const move = (e: PointerEvent) => {
+          const r = el.getBoundingClientRect();
+          const px = (e.clientX - r.left) / r.width - 0.5;
+          const py = (e.clientY - r.top) / r.height - 0.5;
+          el.classList.add('is-tilting');
+          el.style.setProperty('--ry', (px * 14).toFixed(2));
+          el.style.setProperty('--rx', (-py * 12).toFixed(2));
+        };
+        const leave = () => {
+          el.classList.remove('is-tilting');
+          el.style.setProperty('--ry', '0');
+          el.style.setProperty('--rx', '0');
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerleave', leave);
+        cleanups.push(() => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerleave', leave);
+        });
+      }
+    }
+  }
+
+  document.addEventListener('astro:page-load', init);
+  document.addEventListener('astro:before-swap', () => {
+    cleanups.forEach((fn) => fn());
+    cleanups = [];
+  });
+</script>

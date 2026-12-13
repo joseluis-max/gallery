@@ -6,7 +6,7 @@
  * redefinition, not a second stylesheet or duplicated utility classes.
  */
 @theme {
-  --color-surface: #faf9f8;
+  --color-surface: #f4f6fb;
   /*
    * The surface a panel sits ON, one step up from the page. Introduced with the redesign:
    * every `.panel` used to be transparent, so a card and the page behind it were the same
@@ -14,8 +14,8 @@
    * quieter (see --color-border) without the layout going flat.
    */
   --color-raised: #ffffff;
-  --color-ink: #0a0a0a;
-  --color-ink-muted: #6b6864;
+  --color-ink: #0a1328;
+  --color-ink-muted: #5b6684;
   /*
    * "Thinner" borders ship as a colour change, not a width one. Tailwind's `border` is
    * already 1px, and sub-pixel widths (0.5px) are a rendering lottery across device pixel
@@ -23,12 +23,12 @@
    * "subtler" actually looks like, and it reaches all ~100 `border-border` usages from
    * this one line.
    */
-  --color-border: #ece9e6;
+  --color-border: #e3e8f2;
   /* For rules that still need to read as structure after the softening above — table
    * header rules, active chips, section dividers. Reach for it sparingly. */
-  --color-border-strong: #dcd8d4;
-  /* Warm terracotta accent — echoes the lava rock / warm-light palette of the work. */
-  --color-accent: #b5502e;
+  --color-border-strong: #cfd7e6;
+  /* Deep ultramarine — the site's palette is dark blue end to end (2026 redesign). */
+  --color-accent: #1f4fd1;
   --color-accent-ink: #ffffff;
   /*
    * A 10% tint of the accent, for the surfaces that carry state rather than action —
@@ -63,8 +63,8 @@
    * accent's own dark step (#d97a52, L 0.677) sits just outside the dark band, which is
    * exactly why this isn't an alias.
    */
-  --color-data: #b5502e;
-  --color-data-wash: #b5502e1a;
+  --color-data: #1f4fd1;
+  --color-data-wash: #1f4fd11a;
 
   --font-display: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -81,26 +81,27 @@
  * colours have to move with it.
  */
 :root {
-  --field-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%236b6864' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --field-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%235b6684' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 
 [data-theme="dark"] {
-  --color-surface: #0a0a0a;
-  /* Not pure black-on-black: a panel has to separate from the page without a brighter
-     border, which is the same job #ffffff does over #faf9f8 in the light theme. */
-  --color-raised: #131211;
-  --color-ink: #f5f5f4;
-  --color-ink-muted: #a3a09b;
-  --color-border: #1f1d1b;
-  --color-border-strong: #302d2a;
-  --color-accent: #d97a52;
-  --color-accent-ink: #0a0a0a;
+  /* Midnight navy rather than neutral black: the dark theme *is* the brand now. */
+  --color-surface: #050a18;
+  /* Not pure navy-on-navy: a panel has to separate from the page without a brighter
+     border, which is the same job #ffffff does over the light surface. */
+  --color-raised: #0b1430;
+  --color-ink: #eef2fc;
+  --color-ink-muted: #9aa7c7;
+  --color-border: #15203f;
+  --color-border-strong: #23315a;
+  --color-accent: #7fb0ff;
+  --color-accent-ink: #050a18;
   /* Heavier than the light theme's 10%: the same tint over a near-black surface reads as
      nothing at all. */
   --color-accent-wash: color-mix(in oklab, var(--color-accent) 18%, transparent);
-  --color-data: #c96a42;
-  --color-data-wash: #c96a4229;
-  --field-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23a3a09b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --color-data: #6e9ef5;
+  --color-data-wash: #6e9ef529;
+  --field-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%239aa7c7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   /* The half of the UI this stylesheet cannot reach — see the `html` rule for why this
      matters more than it looks. */
   color-scheme: dark;
