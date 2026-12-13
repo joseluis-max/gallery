@@ -29,6 +29,8 @@ export interface Dictionary {
     gateBody: string;
     gateRegister: string;
     gateSignIn: string;
+    /** Chrome of the immersive home page; its *content* is edited in /admin/home. */
+    ui: Record<'soundOn' | 'soundOff' | 'scroll' | 'photosCount' | 'competitionsCount' | 'writeEmail' | 'whatsapp' | 'instagram' | 'viewPhoto' | 'signUpCta' | 'meet' | 'gear', string>;
   };
   gallery: {
     title: string;
@@ -351,6 +353,20 @@ export const es: Dictionary = {
       'Crea una cuenta gratuita para ver la galería de cada competencia, comprar tus fotografías y llevarte 2 descargas gratis.',
     gateRegister: 'Crear cuenta',
     gateSignIn: 'Iniciar sesión',
+    ui: {
+      soundOn: 'Sonido activado',
+      soundOff: 'Activar sonido',
+      scroll: 'Desliza',
+      photosCount: 'Fotografías publicadas',
+      competitionsCount: 'Competencias cubiertas',
+      writeEmail: 'Escríbeme',
+      whatsapp: 'WhatsApp',
+      instagram: 'Instagram',
+      viewPhoto: 'Ver fotografía',
+      signUpCta: 'Crea tu cuenta gratis y encuentra tus fotos',
+      meet: 'Conoce a',
+      gear: 'Equipo',
+    },
   },
   gallery: {
     title: 'Galería',

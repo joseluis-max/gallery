@@ -1,0 +1,547 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { createStorage, getDbConfig } from '../../../lib/config';
+import { getDb } from '../../../lib/db';
+import { getHomeContent, type HomeContent } from '../../../lib/homeContent';
+import { getPublishedPhotos, variantKey } from '../../../lib/photos';
+
+const db = await getDb(getDbConfig());
+const storage = createStorage();
+const content = await getHomeContent(db);
+
+// The picker needs every published photograph, small. The 640px rendition when it exists.
+const photos = (await getPublishedPhotos(db)).map((p) => ({
+  id: p._id.toString(),
+  title: p.title.es || p.slug,
+  thumb: storage.publicUrl(p.storage.variants?.includes(640) ? variantKey(p.storage.publicKey, 640) : p.storage.publicKey),
+}));
+
+// Preview URLs for files already uploaded for the home page.
+const assetKeys = new Set<string>();
+const walk = (v: unknown) => {
+  if (Array.isArray(v)) v.forEach(walk);
+  else if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'assetKey' && typeof x === 'string' && x) assetKeys.add(x);
+      else walk(x);
+    }
+  }
+};
+walk(content);
+const assetUrls = Object.fromEntries([...assetKeys].map((k) => [k, storage.publicUrl(k)]));
+
+const boot: { content: HomeContent; photos: typeof photos; assetUrls: Record<string, string> } = { content, photos, assetUrls };
+---
+
+<AdminLayout title="Home page">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <h1 class="font-display text-2xl">Home page</h1>
+      <p class="mt-2 max-w-2xl text-sm text-ink-muted">
+        Everything on the public home page: texts in Spanish and English, the images, the photographers, the equipment and the
+        background music. Images can be any photograph already on the platform or a file uploaded here (a transparent PNG works as
+        a cutout). Each image can be shown in colour, black &amp; white, or navy duotone. Saves are recorded in{' '}
+        <a href="/admin/activity" class="underline">Activity</a>.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="/es/" target="_blank" class="btn btn-ghost py-2">View home ↗</a>
+      <button type="button" data-save class="btn btn-primary py-2">Save changes</button>
+    </div>
+  </div>
+  <p data-status class="mt-3 h-5 text-sm text-ink-muted"></p>
+
+  <nav data-toc class="sticky top-0 z-10 -mx-8 mt-4 flex flex-wrap gap-1.5 border-b border-border bg-surface/90 px-8 py-3 backdrop-blur"></nav>
+  <div data-editor class="mt-6 max-w-4xl space-y-10 pb-24"></div>
+
+  <dialog data-picker class="panel w-[min(64rem,92vw)] bg-surface p-0 text-ink backdrop:bg-black/60">
+    <div class="flex items-center justify-between border-b border-border px-5 py-3">
+      <h2 class="text-sm uppercase tracking-widest text-ink-muted" data-picker-title>Choose a photograph</h2>
+      <div class="flex items-center gap-2">
+        <button type="button" data-picker-done class="btn btn-primary py-1.5">Done</button>
+        <button type="button" data-picker-close class="chip">Close</button>
+      </div>
+    </div>
+    <div data-picker-grid class="grid max-h-[70vh] grid-cols-3 gap-2 overflow-y-auto p-4 md:grid-cols-5"></div>
+  </dialog>
+
+  <script id="home-boot" type="application/json" set:html={JSON.stringify(boot).replace(/</g, '\\u003c')} />
+</AdminLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+
+  type L = { es: string; en: string };
+  type Slot = { photoId: string | null; assetKey: string | null; treatment: 'color' | 'bw' | 'duotone' };
+  type Obj = Record<string, any>;
+  type Field =
+    | { type: 'text'; key: string; label: string; multiline?: boolean; hint?: string }
+    | { type: 'string'; key: string; label: string; hint?: string; placeholder?: string }
+    | { type: 'bool'; key: string; label: string }
+    | { type: 'number'; key: string; label: string; min: number; max: number; step: number }
+    | { type: 'image'; key: string; label: string; hint?: string }
+    | { type: 'photos'; key: string; label: string; hint?: string }
+    | { type: 'audio'; key: string; label: string }
+    | { type: 'list'; key: string; label: string; itemTitle: (item: Obj, i: number) => string; fields: Field[]; make: () => Obj; max: number };
+
+  const boot = JSON.parse(document.getElementById('home-boot')!.textContent!);
+  const state: Obj = boot.content;
+  const photos: { id: string; title: string; thumb: string }[] = boot.photos;
+  const photoById = new Map(photos.map((p) => [p.id, p]));
+  const assetUrls: Record<string, string> = boot.assetUrls;
+  let dirty = false;
+
+  const L0 = (): L => ({ es: '', en: '' });
+  const slot0 = (): Slot => ({ photoId: null, assetKey: null, treatment: 'color' });
+
+  const SECTIONS: { key: string; title: string; note?: string; fields: Field[] }[] = [
+    {
+      key: 'hero',
+      title: 'Hero',
+      note: 'The first screen. Title lines break on spaces (or new lines). Add a cutout — a transparent PNG of a person or subject — and the name sits behind it in 3D.',
+      fields: [
+        { type: 'text', key: 'eyebrow', label: 'Small line above' },
+        { type: 'text', key: 'title', label: 'Big title', multiline: true },
+        { type: 'text', key: 'tagline', label: 'Tagline', multiline: true },
+        { type: 'image', key: 'background', label: 'Background image', hint: 'Empty = first featured photograph.' },
+        { type: 'image', key: 'cutout', label: 'Cutout (optional)', hint: 'Transparent PNG, shown in front of the title.' },
+        { type: 'text', key: 'primaryCta.label', label: 'Main button text' },
+        { type: 'string', key: 'primaryCta.href', label: 'Main button link', placeholder: '/{lang}/gallery', hint: '{lang} becomes es or en.' },
+        { type: 'text', key: 'secondaryCta.label', label: 'Second button text' },
+        { type: 'string', key: 'secondaryCta.href', label: 'Second button link', placeholder: '#contacto' },
+      ],
+    },
+    {
+      key: 'manifesto',
+      title: 'Manifesto',
+      note: 'A statement whose words light up one by one as the visitor scrolls.',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'text', key: 'eyebrow', label: 'Label' },
+        { type: 'text', key: 'text', label: 'Text', multiline: true },
+      ],
+    },
+    {
+      key: 'stats',
+      title: 'Figures',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'bool', key: 'showLiveCounts', label: 'Include live counts (photographs and competitions published)' },
+        {
+          type: 'list',
+          key: 'items',
+          label: 'Extra figures',
+          max: 6,
+          itemTitle: (it) => it.value || 'New figure',
+          make: () => ({ value: '', label: L0() }),
+          fields: [
+            { type: 'string', key: 'value', label: 'Value', placeholder: '+40' },
+            { type: 'text', key: 'label', label: 'Label' },
+          ],
+        },
+      ],
+    },
+    {
+      key: 'showcase',
+      title: 'Featured work',
+      note: 'A horizontal 3D carousel driven by scroll.',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'text', key: 'eyebrow', label: 'Label' },
+        { type: 'text', key: 'title', label: 'Title' },
+        { type: 'photos', key: 'photoIds', label: 'Photographs', hint: 'Empty = the photographs marked as featured.' },
+      ],
+    },
+    {
+      key: 'services',
+      title: 'Services',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'text', key: 'eyebrow', label: 'Label' },
+        { type: 'text', key: 'title', label: 'Title' },
+        {
+          type: 'list',
+          key: 'items',
+          label: 'Services',
+          max: 8,
+          itemTitle: (it) => it.title?.es || 'New service',
+          make: () => ({ title: L0(), body: L0(), image: slot0() }),
+          fields: [
+            { type: 'text', key: 'title', label: 'Name' },
+            { type: 'text', key: 'body', label: 'Description', multiline: true },
+            { type: 'image', key: 'image', label: 'Image' },
+          ],
+        },
+      ],
+    },
+    {
+      key: 'photographers',
+      title: 'Photographers',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'text', key: 'eyebrow', label: 'Label' },
+        { type: 'text', key: 'title', label: 'Title' },
+        {
+          type: 'list',
+          key: 'items',
+          label: 'Photographers',
+          max: 12,
+          itemTitle: (it) => it.name || 'New photographer',
+          make: () => ({ name: '', role: L0(), bio: L0(), specialties: L0(), portrait: slot0(), instagram: '', email: '' }),
+          fields: [
+            { type: 'string', key: 'name', label: 'Name' },
+            { type: 'text', key: 'role', label: 'Role' },
+            { type: 'text', key: 'bio', label: 'Biography', multiline: true },
+            { type: 'text', key: 'specialties', label: 'Specialties', hint: 'Comma-separated.' },
+            { type: 'image', key: 'portrait', label: 'Portrait', hint: 'Vertical works best. Black & white looks great here.' },
+            { type: 'string', key: 'instagram', label: 'Instagram', placeholder: '@usuario' },
+            { type: 'string', key: 'email', label: 'Email' },
+          ],
+        },
+      ],
+    },
+    {
+      key: 'equipment',
+      title: 'Equipment',
+      note: 'Product shots with the background removed (transparent PNG) float in 3D.',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'text', key: 'eyebrow', label: 'Label' },
+        { type: 'text', key: 'title', label: 'Title' },
+        { type: 'text', key: 'intro', label: 'Intro', multiline: true },
+        {
+          type: 'list',
+          key: 'items',
+          label: 'Gear',
+          max: 16,
+          itemTitle: (it) => it.name || 'New item',
+          make: () => ({ name: '', category: L0(), description: L0(), image: slot0() }),
+          fields: [
+            { type: 'string', key: 'name', label: 'Name' },
+            { type: 'text', key: 'category', label: 'Category' },
+            { type: 'text', key: 'description', label: 'Description', multiline: true },
+            { type: 'image', key: 'image', label: 'Image' },
+          ],
+        },
+      ],
+    },
+    {
+      key: 'contact',
+      title: 'Contact',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Show this section' },
+        { type: 'text', key: 'eyebrow', label: 'Label' },
+        { type: 'text', key: 'title', label: 'Title', multiline: true },
+        { type: 'text', key: 'body', label: 'Text', multiline: true },
+        { type: 'string', key: 'email', label: 'Email' },
+        { type: 'string', key: 'whatsapp', label: 'WhatsApp number', placeholder: '+593 99 999 9999' },
+        { type: 'string', key: 'instagram', label: 'Instagram', placeholder: '@usuario' },
+      ],
+    },
+    {
+      key: 'music',
+      title: 'Music',
+      note: 'Browsers never let music start by itself: visitors see a sound button and the music fades in when they press it.',
+      fields: [
+        { type: 'bool', key: 'enabled', label: 'Offer background music' },
+        { type: 'audio', key: 'assetKey', label: 'Track (MP3, max 20 MB)' },
+        { type: 'string', key: 'title', label: 'Track name shown on the button (optional)' },
+        { type: 'number', key: 'volume', label: 'Volume', min: 0.05, max: 1, step: 0.05 },
+      ],
+    },
+  ];
+
+  // ── tiny DOM helper ──
+  function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Obj = {}, ...kids: (Node | string | null | false)[]) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null && v !== false) el.setAttribute(k, String(v));
+    }
+    for (const kid of kids) if (kid) el.append(kid);
+    return el;
+  }
+  const get = (o: Obj, path: string): any => path.split('.').reduce<any>((a, k) => a?.[k], o);
+  const set = (o: Obj, path: string, v: unknown) => {
+    const ks = path.split('.');
+    const last = ks.pop()!;
+    const target = ks.reduce((a, k) => (a[k] ??= {}), o);
+    target[last] = v;
+    markDirty();
+  };
+  function markDirty() {
+    dirty = true;
+    status('Unsaved changes');
+  }
+  const statusEl = document.querySelector<HTMLElement>('[data-status]')!;
+  const status = (msg: string, tone: 'muted' | 'ok' | 'err' = 'muted') => {
+    statusEl.textContent = msg;
+    statusEl.className = `mt-3 h-5 text-sm ${tone === 'ok' ? 'text-green-600' : tone === 'err' ? 'text-red-600' : 'text-ink-muted'}`;
+  };
+
+  const labelEl = (text: string, hint?: string) =>
+    h('div', { class: 'mb-1' }, h('span', { class: 'text-sm' }, text), hint ? h('span', { class: 'ml-2 text-xs text-ink-muted' }, hint) : null);
+
+  // ── image slot ──
+  function slotPreviewUrl(s: Slot) {
+    if (s.assetKey) return assetUrls[s.assetKey];
+    if (s.photoId) return photoById.get(s.photoId)?.thumb;
+    return undefined;
+  }
+  async function upload(file: File): Promise<{ key: string; url: string }> {
+    const res = await fetch('/api/admin/home-asset', { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    assetUrls[json.key] = json.url;
+    return json;
+  }
+  function imageField(obj: Obj, f: Extract<Field, { type: 'image' }>) {
+    const wrap = h('div');
+    const render = () => {
+      const s: Slot = get(obj, f.key) ?? slot0();
+      if (!get(obj, f.key)) set(obj, f.key, s);
+      const url = slotPreviewUrl(s);
+      const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/tiff', class: 'hidden' }) as HTMLInputElement;
+      file.addEventListener('change', async () => {
+        const chosen = file.files?.[0];
+        if (!chosen) return;
+        status(`Uploading ${chosen.name}…`);
+        try {
+          const r = await upload(chosen);
+          s.assetKey = r.key;
+          s.photoId = null;
+          markDirty();
+          render();
+        } catch (e) {
+          status(`Upload failed: ${(e as Error).message}`, 'err');
+        }
+      });
+      const treatment = h(
+        'select',
+        { class: 'field py-1 text-sm', onchange: (e: Event) => { s.treatment = (e.target as HTMLSelectElement).value as Slot['treatment']; markDirty(); render(); } },
+        ...(['color', 'bw', 'duotone'] as const).map((t) => h('option', { value: t, selected: s.treatment === t }, t === 'color' ? 'Colour' : t === 'bw' ? 'Black & white' : 'Navy duotone')),
+      );
+      const filter = s.treatment === 'bw' ? 'grayscale(1) contrast(1.1)' : s.treatment === 'duotone' ? 'grayscale(1) sepia(1) hue-rotate(185deg) saturate(2.5) brightness(.8)' : 'none';
+      wrap.replaceChildren(
+        labelEl(f.label, f.hint),
+        h(
+          'div',
+          { class: 'flex flex-wrap items-center gap-3' },
+          h(
+            'div',
+            { class: 'h-24 w-36 shrink-0 overflow-hidden rounded-md border border-border bg-[repeating-conic-gradient(#8882_0_25%,transparent_0_50%)] bg-[length:16px_16px]' },
+            url ? h('img', { src: url, class: 'h-full w-full object-contain', style: `filter:${filter}` }) : h('span', { class: 'flex h-full items-center justify-center text-xs text-ink-muted' }, 'No image'),
+          ),
+          h(
+            'div',
+            { class: 'flex flex-wrap items-center gap-2' },
+            h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => pick(false, s.photoId ? [s.photoId] : [], (ids) => { s.photoId = ids[0] ?? null; s.assetKey = null; markDirty(); render(); }) }, 'From gallery'),
+            h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => file.click() }, 'Upload'),
+            url ? h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => { s.photoId = null; s.assetKey = null; markDirty(); render(); } }, 'Remove') : null,
+            treatment,
+            file,
+          ),
+        ),
+      );
+    };
+    render();
+    return wrap;
+  }
+
+  // ── photo picker dialog ──
+  const dialog = document.querySelector<HTMLDialogElement>('[data-picker]')!;
+  const grid = dialog.querySelector<HTMLElement>('[data-picker-grid]')!;
+  let pickDone: ((ids: string[]) => void) | null = null;
+  let picked: string[] = [];
+  function pick(multi: boolean, current: string[], done: (ids: string[]) => void) {
+    picked = [...current];
+    pickDone = done;
+    dialog.querySelector('[data-picker-title]')!.textContent = multi ? 'Choose photographs (in order)' : 'Choose a photograph';
+    const draw = () =>
+      grid.replaceChildren(
+        ...photos.map((p) => {
+          const idx = picked.indexOf(p.id);
+          return h(
+            'button',
+            {
+              type: 'button',
+              class: `relative aspect-[3/2] overflow-hidden rounded-md border-2 ${idx >= 0 ? 'border-accent' : 'border-transparent'}`,
+              title: p.title,
+              onclick: () => {
+                if (!multi) {
+                  picked = [p.id];
+                  close(true);
+                  return;
+                }
+                picked = idx >= 0 ? picked.filter((x) => x !== p.id) : [...picked, p.id];
+                draw();
+              },
+            },
+            h('img', { src: p.thumb, loading: 'lazy', class: 'h-full w-full object-cover' }),
+            idx >= 0 && multi ? h('span', { class: 'absolute left-1 top-1 rounded bg-accent px-1.5 text-xs text-accent-ink' }, String(idx + 1)) : null,
+          );
+        }),
+      );
+    draw();
+    if (photos.length === 0) grid.replaceChildren(h('p', { class: 'col-span-full text-sm text-ink-muted' }, 'No published photographs yet.'));
+    dialog.showModal();
+  }
+  function close(apply: boolean) {
+    if (apply && pickDone) pickDone(picked);
+    pickDone = null;
+    dialog.close();
+  }
+  dialog.querySelector('[data-picker-done]')!.addEventListener('click', () => close(true));
+  dialog.querySelector('[data-picker-close]')!.addEventListener('click', () => close(false));
+
+  // ── fields ──
+  function field(obj: Obj, f: Field): HTMLElement {
+    switch (f.type) {
+      case 'text': {
+        const val: L = get(obj, f.key) ?? L0();
+        if (!get(obj, f.key)) set(obj, f.key, val);
+        const input = (lang: 'es' | 'en') => {
+          const attrs = { class: 'field mt-1 block w-full', value: val[lang], oninput: (e: Event) => { val[lang] = (e.target as HTMLInputElement).value; markDirty(); } };
+          const el = f.multiline ? h('textarea', { ...attrs, rows: 3 }) : h('input', { ...attrs, type: 'text' });
+          if (f.multiline) (el as HTMLTextAreaElement).value = val[lang];
+          return h('label', { class: 'block text-xs text-ink-muted' }, lang === 'es' ? 'Español' : 'English', el);
+        };
+        return h('div', {}, labelEl(f.label, f.hint), h('div', { class: 'grid gap-3 md:grid-cols-2' }, input('es'), input('en')));
+      }
+      case 'string':
+        return h('label', { class: 'block' }, labelEl(f.label, f.hint), h('input', { type: 'text', class: 'field block w-full text-sm', value: get(obj, f.key) ?? '', placeholder: f.placeholder, oninput: (e: Event) => set(obj, f.key, (e.target as HTMLInputElement).value) }));
+      case 'bool':
+        return h('label', { class: 'flex items-center gap-2 text-sm' }, h('input', { type: 'checkbox', checked: Boolean(get(obj, f.key)), onchange: (e: Event) => set(obj, f.key, (e.target as HTMLInputElement).checked) }), f.label);
+      case 'number':
+        return h('label', { class: 'block max-w-xs' }, labelEl(f.label), h('input', { type: 'range', min: f.min, max: f.max, step: f.step, value: get(obj, f.key) ?? 0.5, class: 'w-full', oninput: (e: Event) => set(obj, f.key, Number((e.target as HTMLInputElement).value)) }));
+      case 'image':
+        return imageField(obj, f);
+      case 'photos': {
+        const wrap = h('div');
+        const render = () => {
+          const ids: string[] = get(obj, f.key) ?? [];
+          wrap.replaceChildren(
+            labelEl(f.label, f.hint),
+            h(
+              'div',
+              { class: 'flex flex-wrap items-center gap-2' },
+              ...ids.map((id) => {
+                const p = photoById.get(id);
+                return h('img', { src: p?.thumb ?? '', title: p?.title ?? 'missing', class: 'h-16 w-24 rounded object-cover border border-border' });
+              }),
+              h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => pick(true, ids, (next) => { set(obj, f.key, next); render(); }) }, ids.length ? 'Change selection' : 'Choose photographs'),
+              ids.length ? h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => { set(obj, f.key, []); render(); } }, 'Clear') : null,
+            ),
+          );
+        };
+        render();
+        return wrap;
+      }
+      case 'audio': {
+        const wrap = h('div');
+        const render = () => {
+          const key: string | null = get(obj, f.key);
+          const file = h('input', { type: 'file', accept: 'audio/mpeg,audio/mp4,audio/ogg,audio/wav,.mp3,.m4a', class: 'hidden' }) as HTMLInputElement;
+          file.addEventListener('change', async () => {
+            const chosen = file.files?.[0];
+            if (!chosen) return;
+            status(`Uploading ${chosen.name}…`);
+            try {
+              const r = await upload(chosen);
+              set(obj, f.key, r.key);
+              render();
+              status('Track uploaded — remember to save.');
+            } catch (e) {
+              status(`Upload failed: ${(e as Error).message}`, 'err');
+            }
+          });
+          wrap.replaceChildren(
+            labelEl(f.label),
+            h(
+              'div',
+              { class: 'flex flex-wrap items-center gap-3' },
+              key ? h('audio', { src: assetUrls[key] ?? '', controls: true, preload: 'none' }) : h('span', { class: 'text-sm text-ink-muted' }, 'No track yet.'),
+              h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => file.click() }, key ? 'Replace' : 'Upload'),
+              key ? h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => { set(obj, f.key, null); render(); } }, 'Remove') : null,
+              file,
+            ),
+          );
+        };
+        render();
+        return wrap;
+      }
+      case 'list': {
+        const wrap = h('div');
+        const render = () => {
+          const items: Obj[] = get(obj, f.key) ?? [];
+          if (!get(obj, f.key)) set(obj, f.key, items);
+          const move = (i: number, d: number) => {
+            const j = i + d;
+            if (j < 0 || j >= items.length) return;
+            [items[i], items[j]] = [items[j], items[i]];
+            markDirty();
+            render();
+          };
+          wrap.replaceChildren(
+            labelEl(f.label),
+            ...items.map((item, i) =>
+              h(
+                'details',
+                { class: 'panel mb-3 p-0' },
+                h(
+                  'summary',
+                  { class: 'flex cursor-pointer items-center justify-between gap-2 px-4 py-3' },
+                  h('span', { class: 'text-sm font-medium' }, `${i + 1}. ${f.itemTitle(item, i)}`),
+                  h(
+                    'span',
+                    { class: 'flex gap-1' },
+                    h('button', { type: 'button', class: 'chip', title: 'Move up', onclick: (e: Event) => { e.preventDefault(); move(i, -1); } }, '↑'),
+                    h('button', { type: 'button', class: 'chip', title: 'Move down', onclick: (e: Event) => { e.preventDefault(); move(i, 1); } }, '↓'),
+                    h('button', { type: 'button', class: 'chip hover:text-accent', title: 'Remove', onclick: (e: Event) => { e.preventDefault(); if (confirm('Remove this item?')) { items.splice(i, 1); markDirty(); render(); } } }, '×'),
+                  ),
+                ),
+                h('div', { class: 'space-y-4 border-t border-border px-4 py-4' }, ...f.fields.map((sub) => field(item, sub))),
+              ),
+            ),
+            items.length < f.max
+              ? h('button', { type: 'button', class: 'chip hover:border-ink', onclick: () => { items.push(f.make()); markDirty(); render(); (wrap.querySelector('details:last-of-type') as HTMLDetailsElement | null)?.setAttribute('open', ''); } }, '+ Add')
+              : '',
+          );
+        };
+        render();
+        return wrap;
+      }
+    }
+  }
+
+  const editor = document.querySelector<HTMLElement>('[data-editor]')!;
+  const toc = document.querySelector<HTMLElement>('[data-toc]')!;
+  for (const s of SECTIONS) {
+    const obj = (state[s.key] ??= {});
+    editor.append(
+      h(
+        'section',
+        { id: `sec-${s.key}`, class: 'scroll-mt-16' },
+        h('h2', { class: 'font-display text-xl' }, s.title),
+        s.note ? h('p', { class: 'mt-1 max-w-2xl text-sm text-ink-muted' }, s.note) : null,
+        h('div', { class: 'mt-4 space-y-5' }, ...s.fields.map((f) => field(obj, f))),
+      ),
+    );
+    toc.append(h('a', { href: `#sec-${s.key}`, class: 'chip hover:border-ink' }, s.title));
+  }
+
+  document.querySelector('[data-save]')!.addEventListener('click', async () => {
+    status('Saving…');
+    const { data, error } = await actions.admin.saveHomeContent(state as any);
+    if (error) {
+      status(`Could not save: ${error.message}`, 'err');
+      return;
+    }
+    dirty = false;
+    status(`Saved at ${new Date(data.updatedAt).toLocaleTimeString()}`, 'ok');
+  });
+  addEventListener('beforeunload', (e) => {
+    if (dirty) e.preventDefault();
+  });
+</script>

@@ -16,9 +16,12 @@ interface Props {
   /** Points at the same 2000px public derivative the page renders — no bespoke
    *  1200x630 OG crop pipeline, per the scope simplification in the build plan. */
   ogImage?: string;
+  /** Full-bleed page (the home page): the header floats over the first screen and the
+   *  page wears the navy theme whatever the visitor's toggle says. */
+  immersive?: boolean;
 }
 
-const { title, description, lang, ogImage } = Astro.props;
+const { title, description, lang, ogImage, immersive = false } = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url.origin).toString();
 
 const t = getDictionary(lang);
@@ -108,7 +111,7 @@ const alternates = LOCALES.map((locale) => ({
       });
     </script>
   </head>
-  <body class="min-h-screen bg-surface text-ink font-body antialiased">
+  <body class="min-h-screen bg-surface text-ink font-body antialiased" data-immersive={immersive ? '' : undefined} data-theme={immersive ? 'dark' : undefined}>
     {/*
       Both the competitions dropdown and the mobile menu are <details>/<summary>, not
       JavaScript. That's keyboard- and screen-reader-correct for free, and — the reason

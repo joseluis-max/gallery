@@ -1,5 +1,11 @@
 ---
-import MosaicGrid, { type GridItem } from '../../components/MosaicGrid.astro';
+import { ObjectId } from 'mongodb';
+import '@fontsource-variable/fraunces/full.css';
+import '@fontsource-variable/fraunces/full-italic.css';
+import '@fontsource-variable/space-grotesk';
+import '../../styles/home.css';
+import HomeImage from '../../components/home/HomeImage.astro';
+import HomeMotion from '../../components/home/HomeMotion.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import {
   formatCompetitionDate,
@@ -9,345 +15,444 @@ import {
 } from '../../lib/competitions';
 import { createStorage, getDbConfig } from '../../lib/config';
 import { getDb } from '../../lib/db';
+import { getHomeContent, localizeHref, referencedPhotoIds, resolveImage, type ImageSlot, type ResolvedImage } from '../../lib/homeContent';
 import { getDictionary, type Locale } from '../../lib/i18n';
-import { getFeaturedPhotos, getPhotoImageUrls, getPhotoSrcset } from '../../lib/photos';
+import { getFeaturedPhotos, getPhotoImageUrls, type PhotoDoc } from '../../lib/photos';
 
 const lang = Astro.params.lang as Locale;
 const t = getDictionary(lang);
+const ui = t.home.ui;
 
-// The photographs and competitions are for registered visitors. A guest gets the hero and a
-// sign-in teaser (below), and — just as important — no queries: nothing that would put a
-// photograph's URL or a competition's name into the HTML is even fetched.
 const sessionUser = await Astro.session?.get('user');
 const signedIn = Boolean(sessionUser);
 
-let items: GridItem[] = [];
-let competitionCards: {
-  competition: Awaited<ReturnType<typeof listPublishedCompetitions>>[number];
-  urls: ReturnType<typeof getPhotoImageUrls> | null;
-  lqip: string | null;
-  count: number;
-}[] = [];
+const db = await getDb(getDbConfig());
+const storage = createStorage();
+const content = await getHomeContent(db);
 
+/*
+ * What the home page shows is what the admin chose for it in /admin/home, and it is shown
+ * to everyone: this page is the shop window. The galleries and competition pages behind it
+ * stay for registered visitors, exactly as before — the home page only ever exposes the
+ * photographs someone deliberately put on it (or, until they do, the featured ones), and
+ * every one of those is the same watermarked public derivative the gallery serves.
+ */
+const ids = referencedPhotoIds(content).map((id) => new ObjectId(id));
+const [picked, featured, liveCounts] = await Promise.all([
+  ids.length ? db.collection<PhotoDoc>('photos').find({ _id: { $in: ids }, status: 'published' }).toArray() : Promise.resolve([]),
+  getFeaturedPhotos(db, 12),
+  content.stats.enabled && content.stats.showLiveCounts
+    ? Promise.all([
+        db.collection('photos').countDocuments({ status: 'published' }),
+        db.collection('competitions').countDocuments({ status: 'published' }),
+      ])
+    : Promise.resolve(null),
+]);
+const photos = new Map<string, PhotoDoc>(picked.map((p) => [p._id.toString(), p]));
+for (const p of featured) photos.set(p._id.toString(), p);
+
+const img = (slot: ImageSlot) => resolveImage(slot, photos, storage, lang);
+const L = (v: { es: string; en: string }) => v[lang] || v.es || v.en;
+const fromPhoto = (p: PhotoDoc, treatment: ResolvedImage['treatment'] = 'color') =>
+  resolveImage({ photoId: p._id.toString(), assetKey: null, treatment }, photos, storage, lang)!;
+
+// The hero falls back to the first featured photograph, so a fresh install is never a
+// flat blue rectangle.
+const heroBg = img(content.hero.background) ?? (featured[0] ? fromPhoto(featured[0], 'duotone') : null);
+const heroCutout = img(content.hero.cutout);
+
+const showcase: ResolvedImage[] = (
+  content.showcase.photoIds.length
+    ? content.showcase.photoIds.map((id) => img({ photoId: id, assetKey: null, treatment: 'color' }))
+    : featured.map((p) => fromPhoto(p))
+).filter((x): x is ResolvedImage => x !== null);
+
+const services = content.services.items.map((item, i) => ({
+  ...item,
+  resolved: img(item.image) ?? (featured[(i + 1) % Math.max(featured.length, 1)] ? fromPhoto(featured[(i + 1) % featured.length], 'duotone') : null),
+}));
+const photographers = content.photographers.items.filter((p) => p.name.trim()).map((p) => ({ ...p, resolved: img(p.portrait) }));
+const equipment = content.equipment.items.filter((e) => e.name.trim()).map((e) => ({ ...e, resolved: img(e.image) }));
+
+const stats = [
+  ...(liveCounts
+    ? [
+        { value: String(liveCounts[0]), label: ui.photosCount, count: liveCounts[0] },
+        { value: String(liveCounts[1]), label: ui.competitionsCount, count: liveCounts[1] },
+      ]
+    : []),
+  ...content.stats.items.filter((s) => s.value.trim()).map((s) => ({ value: s.value, label: L(s.label), count: null })),
+].filter((s) => s.count === null || s.count > 0);
+
+// Signed-in visitors still get the competitions strip the old home page had.
+let competitionCards: { name: string; slug: string; date: string; cover: string | null; count: number }[] = [];
 if (signedIn) {
-  const db = await getDb(getDbConfig());
-  const storage = createStorage();
-  const [featured, competitions, counts] = await Promise.all([
-    getFeaturedPhotos(db, 6),
-    listPublishedCompetitions(db, 3),
-    getCompetitionPhotoCounts(db),
-  ]);
-
-  // Covers go through the shared resolver, so the homepage strip, the competitions index
-  // and each competition page can never disagree about which image represents an event.
+  const [competitions, counts] = await Promise.all([listPublishedCompetitions(db, 3), getCompetitionPhotoCounts(db)]);
   competitionCards = await Promise.all(
-    competitions.map(async (competition) => {
-      const cover = await resolveCoverPhoto(db, competition);
+    competitions.map(async (c) => {
+      const cover = await resolveCoverPhoto(db, c);
       return {
-        competition,
-        urls: cover ? getPhotoImageUrls(cover, storage) : null,
-        lqip: cover?.lqip ?? null,
-        count: counts.get(competition._id.toString()) ?? 0,
+        name: c.name[lang],
+        slug: c.slug,
+        date: [formatCompetitionDate(c.date, lang), c.location].filter(Boolean).join(' · '),
+        cover: cover ? getPhotoImageUrls(cover, storage).webp : null,
+        count: counts.get(c._id.toString()) ?? 0,
       };
     }),
   );
-
-  // No cart lookup here, unlike the gallery and portfolio: the homepage strip is an
-  // exhibition (see the MosaicGrid below), so there is no toggle whose state would need it.
-  items = featured.map((photo) => {
-    const urls = getPhotoImageUrls(photo, storage);
-    return {
-      href: `/${lang}/gallery/${photo.slug}`,
-      slug: photo.slug,
-      title: photo.title[lang],
-      aspectRatio: photo.aspectRatio,
-      lqip: photo.lqip,
-      webpUrl: urls.webp,
-      jpegUrl: urls.jpeg,
-      srcset: getPhotoSrcset(photo, storage),
-      photoId: photo._id.toString(),
-    };
-  });
 }
 
-// Where a guest lands after signing in or registering.
+const heroTitle = L(content.hero.title);
+const heroLines = heroTitle.split(/\n|(?<=\S)\s+(?=\S)/).filter(Boolean);
+const manifestoWords = L(content.manifesto.text).split(/\s+/).filter(Boolean);
+const marqueeWords = [
+  ...content.services.items.map((s) => L(s.title)),
+  ...content.photographers.items.flatMap((p) => L(p.specialties).split(',')),
+]
+  .map((w) => w.trim())
+  .filter(Boolean);
+const musicUrl = content.music.enabled && content.music.assetKey ? storage.publicUrl(content.music.assetKey) : null;
+const whatsappHref = content.contact.whatsapp ? `https://wa.me/${content.contact.whatsapp.replace(/\D/g, '')}` : null;
+const instagramHref = (handle: string) => (handle ? (handle.startsWith('http') ? handle : `https://instagram.com/${handle.replace(/^@/, '')}`) : null);
 const afterAuth = encodeURIComponent(`/${lang}/gallery`);
-
-// The title arrives one word at a time, so it has to be split before it can be marked up.
-// Each word keeps its own mask (see .hero-word) — splitting on characters was the other
-// option and it wrecks the kerning of a serif display face at 60px.
-const heroWords = t.home.heroTitle.split(' ');
 ---
 
-<BaseLayout title={`${t.home.heroTitle} — ${t.home.heroSubtitle}`} description={t.about.body} lang={lang}>
-  {/* Half the vertical air it used to carry, and it now says what the site is *for*
-      before the photographs start: a visitor who arrived looking for their race number
-      should not have to infer that from a mosaic. */}
-  {/*
-    The entrance is authored as one sequence rather than a set of independent fades:
-    eyebrow, then the name a word at a time, then the sentence, then the two ways in, then
-    the reassurances, and last the line pointing at the photographs.
-    That order is the order a visitor reads them in, and holding each step back by ~100ms
-    is what makes the page feel composed rather than merely animated. Delays are inline
-    because they *are* the choreography — spread across a stylesheet they would be six
-    numbers nobody could see the shape of.
-  */}
-  <section class="hero relative isolate overflow-hidden px-6 py-16 text-center md:px-12 md:py-20">
-    <div class="hero-aura" aria-hidden="true"></div>
-
-    <p class="text-[11px] uppercase tracking-[0.14em] text-ink-muted" data-enter="focus" style="--enter-delay: 60ms">
-      {t.home.heroSubtitle}
-    </p>
-
-    <h1 class="hero-title mt-3 font-display text-4xl tracking-tight md:text-6xl">
-      {
-        heroWords.map((word, i) => (
-          <span class="hero-word">
-            <span data-enter="word" style={`--enter-delay: ${200 + i * 110}ms`}>{word}</span>
-          </span>
-        ))
-      }
-    </h1>
-
-    <p class="mx-auto mt-4 max-w-lg text-ink-muted" data-enter="focus" style={`--enter-delay: ${300 + heroWords.length * 110}ms`}>
-      {t.home.heroBody}
-    </p>
-
-    <div class="mt-7 flex flex-wrap items-center justify-center gap-2.5" data-enter style={`--enter-delay: ${420 + heroWords.length * 110}ms`}>
-      {
-        signedIn ? (
-          <>
-            <a href={`/${lang}/gallery`} class="btn btn-primary px-6 py-3">
-              {t.home.viewGallery}
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h13" />
-                <path d="M13 6l6 6-6 6" />
-              </svg>
-            </a>
-            <a href={`/${lang}/competitions`} class="btn btn-ghost px-6 py-3">{t.nav.competitions}</a>
-          </>
-        ) : (
-          <>
-            <a href={`/${lang}/account/register?next=${afterAuth}`} class="btn btn-primary px-6 py-3">
-              {t.home.gateRegister}
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h13" />
-                <path d="M13 6l6 6-6 6" />
-              </svg>
-            </a>
-            <a href={`/${lang}/account/login?next=${afterAuth}`} class="btn btn-ghost px-6 py-3">{t.home.gateSignIn}</a>
-          </>
-        )
-      }
-    </div>
-
-    <ul class="mt-8 flex flex-wrap items-center justify-center gap-x-7 gap-y-2 text-xs text-ink-muted">
-      <li class="flex items-center gap-2" data-enter style={`--enter-delay: ${520 + heroWords.length * 110}ms`}>
-        <svg class="h-3.5 w-3.5 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 4v10" />
-          <path d="M8 11l4 4 4-4" />
-          <path d="M5 19h14" />
-        </svg>
-        {t.home.trustInstant}
-      </li>
-      <li class="flex items-center gap-2" data-enter style={`--enter-delay: ${600 + heroWords.length * 110}ms`}>
-        <svg class="h-3.5 w-3.5 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="14" rx="2" />
-          <path d="M3 10h18" />
-        </svg>
-        {t.home.trustMethods}
-      </li>
-      <li class="flex items-center gap-2" data-enter style={`--enter-delay: ${680 + heroWords.length * 110}ms`}>
-        <svg class="h-3.5 w-3.5 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 3l7 3v6c0 4-3 7.2-7 9-4-1.8-7-5-7-9V6z" />
-        </svg>
-        {t.home.trustOriginal}
-      </li>
-    </ul>
-
-    {/* The photographs are below the fold on most screens and the hero is deliberately
-        quiet, so something has to point downward. A travelling hairline rather than a
-        bouncing chevron: it says "there is more" without asking to be looked at. */}
-    <div class="hero-cue" aria-hidden="true" data-enter style={`--enter-delay: ${820 + heroWords.length * 110}ms`}>
-      <span></span>
-    </div>
-  </section>
-
-  {
-    !signedIn && (
-      <section class="mx-auto max-w-xl px-6 pb-24 text-center" data-reveal>
-        <span class="inline-flex h-11 w-11 items-center justify-center rounded-full bg-accent-wash text-accent">
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4.5" y="10" width="15" height="10" rx="2" />
-            <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
-          </svg>
-        </span>
-        <h2 class="mt-4 font-display text-2xl">{t.home.gateTitle}</h2>
-        <p class="mt-2 text-ink-muted">{t.home.gateBody}</p>
-      </section>
-    )
-  }
-
-  {
-    items.length > 0 && (
-      /* `showCart` off: this strip is the exhibition, not the shop. Each tile still opens
-         its own page, and that page is where the buy panel lives. */
-      <section class="px-2 pb-20 md:px-6">
-        <h2 class="sr-only">{t.home.featuredTitle}</h2>
-        <MosaicGrid items={items} showCart={false} />
-        <div class="mt-10 text-center" data-reveal>
-          <a href={`/${lang}/gallery`} class="text-sm uppercase tracking-widest text-accent hover:underline">
-            {t.home.viewGallery}
-          </a>
+<BaseLayout title={`${heroTitle} — ${L(content.hero.eyebrow)}`} description={L(content.hero.tagline)} lang={lang} ogImage={heroBg?.src} immersive>
+  <div class="home" data-home>
+    {/* ── HERO ─────────────────────────────────────────────────────────────── */}
+    <section class="h-hero" data-progress="sticky" data-hero aria-label={heroTitle}>
+      <div class="h-hero-stage">
+        <div class="h-hero-layer h-hero-bg" data-depth="0.6">
+          {heroBg && <HomeImage image={heroBg} eager sizes="100vw" imgClass="h-cover" />}
         </div>
-      </section>
-    )
-  }
-
-  {/* Only rendered once there are published competitions — an empty strip on the
-      homepage would advertise that there's nothing to see. */}
-  {
-    competitionCards.length > 0 && (
-      <section class="mx-auto max-w-7xl px-6 pb-24 md:px-12">
-        <div class="flex items-baseline justify-between" data-reveal>
-          <h2 class="font-display text-2xl">{t.home.recentCompetitions}</h2>
-          <a href={`/${lang}/competitions`} class="text-sm uppercase tracking-widest text-accent hover:underline">
-            {t.nav.viewAll} &rarr;
-          </a>
+        <div class="h-hero-glow" aria-hidden="true"></div>
+        <h1 class="h-hero-title" data-depth="1.2">
+          {
+            heroLines.map((line, li) => (
+              <span class="h-line">
+                {[...line].map((ch, ci) => (
+                  <span class="h-char" style={`--ci:${ci + li * 6}`}>{ch === ' ' ? ' ' : ch}</span>
+                ))}
+              </span>
+            ))
+          }
+        </h1>
+        {
+          heroCutout && (
+            <div class="h-hero-layer h-hero-cutout" data-depth="2">
+              <HomeImage image={heroCutout} eager sizes="80vw" imgClass="h-contain" />
+            </div>
+          )
+        }
+        <div class="h-hero-copy">
+          <p class="h-eyebrow h-enter" style="--d:900ms">{L(content.hero.eyebrow)}</p>
+          <p class="h-tagline h-enter" style="--d:1050ms">{L(content.hero.tagline)}</p>
+          <div class="h-ctas h-enter" style="--d:1200ms">
+            {
+              L(content.hero.primaryCta.label) && (
+                <a class="h-btn h-btn-solid" href={localizeHref(content.hero.primaryCta.href || `/${lang}/gallery`, lang)}>
+                  <span>{L(content.hero.primaryCta.label)}</span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
+                </a>
+              )
+            }
+            {
+              L(content.hero.secondaryCta.label) && (
+                <a class="h-btn h-btn-ghost" href={localizeHref(content.hero.secondaryCta.href || '#contacto', lang)}>
+                  {L(content.hero.secondaryCta.label)}
+                </a>
+              )
+            }
+          </div>
         </div>
+        <div class="h-scroll-cue" aria-hidden="true"><span>{ui.scroll}</span><i></i></div>
+        <div class="h-grain" aria-hidden="true"></div>
+      </div>
+    </section>
 
-        <ul class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {competitionCards.map(({ competition, urls, lqip, count }) => (
-            <li data-reveal>
-              <a href={`/${lang}/competitions/${competition.slug}`} class="group block">
-                <div class="frame relative aspect-[3/2] bg-border">
-                  {lqip && <img src={lqip} alt="" aria-hidden="true" class="absolute inset-0 h-full w-full scale-105 object-cover blur-md" />}
-                  {urls && (
-                    <picture>
-                      <source srcset={urls.webp} type="image/webp" />
-                      <img
-                        src={urls.jpeg}
-                        alt={competition.name[lang]}
-                        loading="lazy"
-                        decoding="async"
-                        class="relative h-full w-full object-cover transition-transform duration-1000 ease-soft group-hover:scale-[1.04]"
-                      />
-                    </picture>
+    {/* ── MARQUEE + STATS ─────────────────────────────────────────────────── */}
+    {
+      marqueeWords.length > 0 && (
+        <div class="h-marquee" aria-hidden="true">
+          <div class="h-marquee-track">
+            {[0, 1].map(() => (
+              <span class="h-marquee-run">
+                {[...marqueeWords, ...marqueeWords].map((w) => (
+                  <>
+                    <span class="h-marquee-word">{w}</span>
+                    <span class="h-marquee-star">✦</span>
+                  </>
+                ))}
+              </span>
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    {
+      stats.length > 0 && (
+        <section class="h-stats">
+          {stats.map((s, i) => (
+            <div class="h-stat" data-reveal style={`--i:${i}`}>
+              <span class="h-stat-value" data-count={s.count ?? undefined}>{s.value}</span>
+              <span class="h-stat-label">{s.label}</span>
+            </div>
+          ))}
+        </section>
+      )
+    }
+
+    {/* ── MANIFESTO ───────────────────────────────────────────────────────── */}
+    {
+      content.manifesto.enabled && manifestoWords.length > 0 && (
+        <section class="h-manifesto" data-progress="sticky" style={`--n:${manifestoWords.length}`}>
+          <div class="h-manifesto-stage">
+            <p class="h-label">{L(content.manifesto.eyebrow)}</p>
+            <p class="h-manifesto-text">
+              {manifestoWords.map((w, i) => (
+                <span class="h-mword" style={`--i:${i}`}>{w} </span>
+              ))}
+            </p>
+          </div>
+        </section>
+      )
+    }
+
+    {/* ── SHOWCASE (pinned horizontal, 3D coverflow) ──────────────────────── */}
+    {
+      content.showcase.enabled && showcase.length > 0 && (
+        <section class="h-showcase" data-progress="sticky" data-showcase style={`--count:${showcase.length}`}>
+          <div class="h-showcase-stage">
+            <header class="h-section-head h-showcase-head">
+              <p class="h-label">{L(content.showcase.eyebrow)}</p>
+              <h2 class="h-title">{L(content.showcase.title)}</h2>
+            </header>
+            <div class="h-showcase-track" data-track>
+              {showcase.map((image, i) => (
+                <a
+                  class="h-card"
+                  data-card
+                  href={image.slug ? `/${lang}/gallery/${image.slug}` : undefined}
+                  style={`--ar:${image.aspectRatio ?? 1.5}`}
+                  aria-label={image.alt || ui.viewPhoto}
+                >
+                  <span class="h-card-inner">
+                    <HomeImage image={image} sizes="(min-width: 768px) 45vw, 85vw" imgClass="h-cover" />
+                    <span class="h-card-num">{String(i + 1).padStart(2, '0')}</span>
+                    {image.alt && <span class="h-card-title">{image.alt}</span>}
+                  </span>
+                </a>
+              ))}
+            </div>
+            <div class="h-showcase-bar" aria-hidden="true"><i></i></div>
+          </div>
+        </section>
+      )
+    }
+
+    {/* ── SERVICES ────────────────────────────────────────────────────────── */}
+    {
+      content.services.enabled && services.length > 0 && (
+        <section class="h-section h-services">
+          <header class="h-section-head" data-reveal>
+            <p class="h-label">{L(content.services.eyebrow)}</p>
+            <h2 class="h-title">{L(content.services.title)}</h2>
+          </header>
+          <div class="h-services-grid">
+            {services.map((s, i) => (
+              <div data-reveal style={`--i:${i}`}><article class="h-service" data-tilt>
+                <div class="h-service-media">{s.resolved && <HomeImage image={s.resolved} sizes="(min-width: 768px) 33vw, 100vw" imgClass="h-cover" />}</div>
+                <div class="h-service-body">
+                  <span class="h-service-num">{String(i + 1).padStart(2, '0')}</span>
+                  <h3>{L(s.title)}</h3>
+                  <p>{L(s.body)}</p>
+                </div>
+                <span class="h-shine" aria-hidden="true"></span>
+              </article></div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    {/* ── PHOTOGRAPHERS ───────────────────────────────────────────────────── */}
+    {
+      content.photographers.enabled && photographers.length > 0 && (
+        <section class="h-section h-people" id="fotografos">
+          <header class="h-section-head" data-reveal>
+            <p class="h-label">{L(content.photographers.eyebrow)}</p>
+            <h2 class="h-title">{L(content.photographers.title)}</h2>
+          </header>
+          {photographers.map((p, i) => (
+            <article class:list={['h-person', i % 2 === 1 && 'is-flipped']} data-progress="view">
+              <p class="h-person-ghost" aria-hidden="true">{p.name}</p>
+              <div class="h-person-portrait" data-tilt>
+                <div class="h-person-frame">
+                  {p.resolved ? (
+                    <HomeImage image={p.resolved} sizes="(min-width: 768px) 40vw, 90vw" imgClass="h-cover" alt={p.name} />
+                  ) : (
+                    <span class="h-person-initials" aria-hidden="true">
+                      {p.name
+                        .split(' ')
+                        .map((w) => w[0])
+                        .slice(0, 2)
+                        .join('')}
+                    </span>
                   )}
                 </div>
-                <h3 class="mt-3 font-display text-lg">{competition.name[lang]}</h3>
-                <p class="mt-1 text-sm text-ink-muted">
-                  {formatCompetitionDate(competition.date, lang)}
-                  {competition.location && ` · ${competition.location}`}
-                </p>
-                <p class="mt-1 text-xs uppercase tracking-widest text-ink-muted">
-                  {t.competitions.photoCount.replace('{count}', String(count))}
-                </p>
-              </a>
-            </li>
+                <span class="h-person-ring" aria-hidden="true"></span>
+              </div>
+              <div class="h-person-copy" data-reveal>
+                <p class="h-label">{ui.meet}</p>
+                <h3 class="h-person-name">{p.name}</h3>
+                {L(p.role) && <p class="h-person-role">{L(p.role)}</p>}
+                {L(p.bio) && <p class="h-person-bio">{L(p.bio)}</p>}
+                {L(p.specialties) && (
+                  <ul class="h-chips">
+                    {L(p.specialties)
+                      .split(',')
+                      .map((x) => x.trim())
+                      .filter(Boolean)
+                      .map((x) => (
+                        <li>{x}</li>
+                      ))}
+                  </ul>
+                )}
+                <div class="h-person-links">
+                  {instagramHref(p.instagram) && (
+                    <a href={instagramHref(p.instagram)} target="_blank" rel="noopener">
+                      {ui.instagram} ↗
+                    </a>
+                  )}
+                  {p.email && <a href={`mailto:${p.email}`}>{ui.writeEmail} ↗</a>}
+                </div>
+              </div>
+            </article>
           ))}
-        </ul>
-      </section>
-    )
-  }
+        </section>
+      )
+    }
+
+    {/* ── EQUIPMENT ───────────────────────────────────────────────────────── */}
+    {
+      content.equipment.enabled && equipment.length > 0 && (
+        <section class="h-section h-gear" data-progress="view">
+          <div class="h-gear-spot" aria-hidden="true"></div>
+          <header class="h-section-head" data-reveal>
+            <p class="h-label">{L(content.equipment.eyebrow)}</p>
+            <h2 class="h-title">{L(content.equipment.title)}</h2>
+            {L(content.equipment.intro) && <p class="h-lead">{L(content.equipment.intro)}</p>}
+          </header>
+          <div class="h-gear-grid">
+            {equipment.map((e, i) => (
+              <div data-reveal style={`--i:${i}`}><article class="h-gear-item" data-tilt>
+                <div class="h-gear-media">
+                  {e.resolved ? (
+                    <HomeImage image={e.resolved} sizes="(min-width: 768px) 30vw, 80vw" imgClass="h-contain" alt={e.name} />
+                  ) : (
+                    <svg class="h-gear-icon" viewBox="0 0 64 64" aria-hidden="true">
+                      <rect x="6" y="18" width="52" height="34" rx="6" />
+                      <path d="M22 18l4-7h12l4 7" />
+                      <circle cx="32" cy="35" r="11" />
+                      <circle cx="32" cy="35" r="5" />
+                      <circle cx="49" cy="25" r="1.5" />
+                    </svg>
+                  )}
+                  <span class="h-gear-shadow" aria-hidden="true"></span>
+                </div>
+                <p class="h-gear-cat">{L(e.category)}</p>
+                <h3 class="h-gear-name">{e.name}</h3>
+                {L(e.description) && <p class="h-gear-desc">{L(e.description)}</p>}
+              </article></div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    {/* ── RECENT COMPETITIONS (signed-in only, as before) ─────────────────── */}
+    {
+      competitionCards.length > 0 && (
+        <section class="h-section h-comps">
+          <header class="h-section-head h-comps-head" data-reveal>
+            <h2 class="h-title">{t.home.recentCompetitions}</h2>
+            <a class="h-link" href={`/${lang}/competitions`}>
+              {t.nav.viewAll} →
+            </a>
+          </header>
+          <ul class="h-comps-grid">
+            {competitionCards.map((c, i) => (
+              <li data-reveal style={`--i:${i}`}>
+                <a href={`/${lang}/competitions/${c.slug}`} class="h-comp" data-tilt>
+                  <span class="h-comp-media">{c.cover && <img src={c.cover} alt="" loading="lazy" decoding="async" />}</span>
+                  <span class="h-comp-name">{c.name}</span>
+                  <span class="h-comp-meta">
+                    {c.date} · {t.competitions.photoCount.replace('{count}', String(c.count))}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    {/* ── CONTACT ─────────────────────────────────────────────────────────── */}
+    {
+      content.contact.enabled && (
+        <section class="h-contact" id="contacto" data-progress="view">
+          <div class="h-contact-orb" aria-hidden="true"></div>
+          <div class="h-contact-inner" data-reveal>
+            <p class="h-label">{L(content.contact.eyebrow)}</p>
+            <h2 class="h-contact-title">{L(content.contact.title)}</h2>
+            {L(content.contact.body) && <p class="h-lead">{L(content.contact.body)}</p>}
+            <div class="h-ctas">
+              {content.contact.email && (
+                <a class="h-btn h-btn-solid" href={`mailto:${content.contact.email}`}>
+                  {ui.writeEmail}
+                </a>
+              )}
+              {whatsappHref && (
+                <a class="h-btn h-btn-ghost" href={whatsappHref} target="_blank" rel="noopener">
+                  {ui.whatsapp}
+                </a>
+              )}
+              {instagramHref(content.contact.instagram) && (
+                <a class="h-btn h-btn-ghost" href={instagramHref(content.contact.instagram)} target="_blank" rel="noopener">
+                  {ui.instagram}
+                </a>
+              )}
+              {!signedIn && (
+                <a class="h-btn h-btn-ghost" href={`/${lang}/account/register?next=${afterAuth}`}>
+                  {ui.signUpCta}
+                </a>
+              )}
+            </div>
+          </div>
+        </section>
+      )
+    }
+
+    {/* ── MUSIC (never autoplays: the visitor turns it on) ───────────────── */}
+    {
+      musicUrl && (
+        <div class="h-sound" data-sound data-volume={content.music.volume}>
+          <audio src={musicUrl} loop preload="none" data-sound-audio></audio>
+          <button type="button" class="h-sound-btn" data-sound-toggle aria-pressed="false" data-on={ui.soundOn} data-off={ui.soundOff}>
+            <span class="h-eq" aria-hidden="true">
+              <i></i>
+              <i></i>
+              <i></i>
+              <i></i>
+            </span>
+            <span data-sound-label>{ui.soundOff}</span>
+            {content.music.title && <span class="h-sound-title">{content.music.title}</span>}
+          </button>
+        </div>
+      )
+    }
+  </div>
+  <HomeMotion />
 </BaseLayout>
 
-<style>
-  /*
-   * Everything here is the hero's own. The reusable half of the motion system — the
-   * [data-enter] and [data-reveal] attributes these elements carry — lives in global.css,
-   * because rules that reach across components can't be scoped to one; these four
-   * classes reach nowhere and belong to this page alone.
-   */
-
-  /*
-   * A slow wash of the accent behind the name, drifting on a cycle long enough that it
-   * never quite repeats within a visit. It is the one thing on an otherwise white page
-   * that is still moving after the entrance finishes — enough to make the hero feel lit
-   * rather than printed, far too quiet to read as an animation.
-   *
-   * z-index -1 inside the section's own stacking context (`isolate` on the parent): a
-   * positioned element would otherwise paint over the static text beside it, and without
-   * the isolation a negative index would drop it behind the page background entirely.
-   */
-  .hero-aura {
-    position: absolute;
-    inset: -25% -10% auto;
-    z-index: -1;
-    height: 150%;
-    pointer-events: none;
-    background: radial-gradient(58% 52% at 50% 32%, var(--color-accent-wash), transparent 70%);
-    animation: hero-aura 22s var(--ease-soft) infinite alternate;
-  }
-  @keyframes hero-aura {
-    from {
-      transform: scale(1) translate3d(0, 0, 0);
-      opacity: 0.7;
-    }
-    to {
-      transform: scale(1.18) translate3d(0, -4%, 0);
-      opacity: 1;
-    }
-  }
-
-  /*
-   * Flex rather than inline-block words, for two reasons that both bite otherwise: an
-   * `overflow: hidden` inline-block takes its baseline from its bottom edge, which drops
-   * every masked word off the line it belongs on; and the space between two inline-blocks
-   * is a text node the mask would have to be careful of. `column-gap` sidesteps both.
-   */
-  .hero-title {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    column-gap: 0.25em;
-  }
-  /*
-   * The mask each word rises out of. The padding is what keeps the clip off the glyphs —
-   * a serif J descends below the baseline and the é reaches above the cap height, and
-   * without the extra room the mask shaves both. The matching negative margins hand the
-   * space straight back, so the title occupies exactly the box it did before.
-   */
-  .hero-word {
-    display: inline-block;
-    overflow: hidden;
-    padding-top: 0.08em;
-    padding-bottom: 0.16em;
-    margin-top: -0.08em;
-    margin-bottom: -0.16em;
-  }
-  .hero-word > span {
-    display: inline-block;
-  }
-
-  /* A hairline with a lit segment falling down it, on a loop. */
-  .hero-cue {
-    position: relative;
-    margin: 2.75rem auto 0;
-    height: 3rem;
-    width: 1px;
-    overflow: hidden;
-    background: linear-gradient(to bottom, transparent, var(--color-border-strong));
-  }
-  .hero-cue > span {
-    position: absolute;
-    inset-inline: 0;
-    top: 0;
-    height: 40%;
-    background-color: var(--color-accent);
-    animation: hero-cue 2.6s var(--ease-soft) infinite;
-  }
-  @keyframes hero-cue {
-    0% {
-      transform: translate3d(0, -100%, 0);
-      opacity: 0;
-    }
-    30% {
-      opacity: 1;
-    }
-    100% {
-      transform: translate3d(0, 250%, 0);
-      opacity: 0;
-    }
-  }
-</style>

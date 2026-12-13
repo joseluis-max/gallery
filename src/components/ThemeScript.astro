@@ -35,7 +35,8 @@
   (function () {
     var apply = function () {
       var stored = localStorage.getItem('theme');
-      var theme = stored || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      // Dark (navy) unless the visitor chose otherwise: the dark-blue palette is the brand.
+      var theme = stored || 'dark';
       document.documentElement.dataset.theme = theme;
     };
 
