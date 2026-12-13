@@ -1,0 +1,204 @@
+---
+import type { PhotoDoc } from '../lib/photos';
+import { getPhotoImageUrls, getPhotoSrcset } from '../lib/photos';
+import { createStorage } from '../lib/config';
+
+/**
+ * The sign-in screen's picture side: a mosaic of photographs cut into irregular shapes
+ * that slowly breathe (each clip-path morphs between two polygons with the same number of
+ * points, which is what lets the browser interpolate them), drift with the pointer, and
+ * every few seconds swap one tile for another photograph from the pool.
+ *
+ * Seven tiles on a 12×12 grid. Each tile's two polygons are authored by hand: diagonal
+ * cuts that leave wedge-shaped gaps between neighbours, so the navy behind reads as a
+ * deliberate seam rather than a gutter.
+ */
+interface Props {
+  photos: PhotoDoc[];
+  title: string;
+  body: string;
+}
+
+const { photos, title, body } = Astro.props;
+const storage = createStorage();
+
+const TILES = [
+  { area: '1 / 1 / 8 / 6', a: '0% 0%, 100% 6%, 92% 100%, 4% 88%', b: '4% 4%, 96% 0%, 100% 92%, 0% 100%' },
+  { area: '1 / 6 / 5 / 13', a: '6% 0%, 100% 0%, 100% 90%, 0% 100%', b: '0% 8%, 96% 0%, 92% 100%, 8% 86%' },
+  { area: '5 / 6 / 10 / 11', a: '25% 0%, 80% 4%, 100% 50%, 76% 100%, 20% 96%, 0% 48%', b: '20% 4%, 76% 0%, 96% 46%, 80% 96%, 24% 100%, 4% 54%' },
+  { area: '5 / 11 / 10 / 13', a: '50% 0%, 100% 22%, 100% 100%, 0% 100%, 0% 30%', b: '40% 4%, 100% 12%, 92% 96%, 6% 100%, 0% 20%' },
+  { area: '8 / 1 / 13 / 5', a: '0% 6%, 92% 0%, 100% 100%, 0% 94%', b: '8% 0%, 100% 8%, 90% 92%, 0% 100%' },
+  { area: '8 / 5 / 13 / 8', a: '50% 0%, 100% 40%, 80% 100%, 20% 100%, 0% 40%', b: '44% 6%, 100% 30%, 88% 94%, 12% 100%, 4% 30%' },
+  { area: '10 / 8 / 13 / 13', a: '0% 0%, 94% 12%, 100% 100%, 6% 90%', b: '8% 10%, 100% 0%, 92% 92%, 0% 100%' },
+];
+
+const pool = photos.map((p) => {
+  const urls = getPhotoImageUrls(p, storage);
+  return { src: urls.webp, srcset: getPhotoSrcset(p, storage) ?? '' };
+});
+// Extra photographs beyond the seven on screen are what the tiles cycle through.
+const spare = pool.slice(TILES.length);
+---
+
+<aside class="auth-mosaic relative hidden overflow-hidden md:block" data-auth-mosaic data-spare={JSON.stringify(spare)}>
+  <div class="am-grid">
+    {
+      TILES.map((tile, i) => {
+        const photo = pool[i % Math.max(pool.length, 1)];
+        return (
+          <div class="am-tile" data-depth={((i % 3) + 1) * 0.5} style={`grid-area:${tile.area};--a:polygon(${tile.a});--b:polygon(${tile.b});--i:${i}`}>
+            {photo && (
+              <img src={photo.src} srcset={photo.srcset || undefined} sizes="30vw" alt="" aria-hidden="true" loading={i < 3 ? 'eager' : 'lazy'} decoding="async" draggable="false" />
+            )}
+          </div>
+        );
+      })
+    }
+  </div>
+  <div class="am-shade" aria-hidden="true"></div>
+  <div class="am-copy">
+    <p class="font-display text-3xl text-white">{title}</p>
+    <p class="mt-2 max-w-sm text-sm text-white/80">{body}</p>
+  </div>
+</aside>
+
+<style>
+  .auth-mosaic {
+    background:
+      radial-gradient(60% 50% at 30% 20%, #1b3a8f55, transparent 70%),
+      #040817;
+    --mx: 0;
+    --my: 0;
+  }
+  .am-grid {
+    position: absolute;
+    inset: 1.25rem;
+    display: grid;
+    grid-template: repeat(12, 1fr) / repeat(12, 1fr);
+    gap: 0.6rem;
+  }
+  .am-tile {
+    position: relative;
+    overflow: hidden;
+    background: #0b1734;
+    clip-path: var(--a);
+    animation:
+      am-in 1.3s cubic-bezier(0.16, 1, 0.3, 1) both,
+      am-morph 9s ease-in-out infinite alternate;
+    animation-delay: calc(var(--i) * 110ms), calc(1.3s + var(--i) * -1.7s);
+    transform: translate3d(calc(var(--mx) * var(--depth, 1) * -10px), calc(var(--my) * var(--depth, 1) * -8px), 0);
+    transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  .am-tile img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: am-kenburns 16s ease-in-out infinite alternate;
+    animation-delay: calc(var(--i) * -2.3s);
+    transition: opacity 1.2s ease;
+  }
+  .am-tile img.am-next {
+    opacity: 0;
+  }
+  .am-tile::after {
+    /* a thin cold light along the cut edge */
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, #6ea8ff33, transparent 40%, transparent 70%, #050a1866);
+    pointer-events: none;
+  }
+  @keyframes am-in {
+    from {
+      opacity: 0;
+      scale: 0.82;
+      rotate: -3deg;
+    }
+  }
+  @keyframes am-morph {
+    to {
+      clip-path: var(--b);
+    }
+  }
+  @keyframes am-kenburns {
+    from {
+      transform: scale(1.08) translate(-1.5%, 1%);
+    }
+    to {
+      transform: scale(1.22) translate(2%, -2%);
+    }
+  }
+  .am-shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, #040817f2 0%, #04081799 22%, transparent 50%);
+    pointer-events: none;
+  }
+  .am-copy {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    padding: 2rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .am-tile,
+    .am-tile img {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  // Pointer parallax and the slow photo rotation. Re-bound per page because the
+  // ClientRouter swaps <body>; torn down on the next swap.
+  let stop: (() => void) | null = null;
+  document.addEventListener('astro:page-load', () => {
+    const root = document.querySelector<HTMLElement>('[data-auth-mosaic]');
+    if (!root || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const tiles = [...root.querySelectorAll<HTMLElement>('.am-tile')];
+    tiles.forEach((t) => t.style.setProperty('--depth', t.dataset.depth ?? '1'));
+
+    const move = (e: PointerEvent) => {
+      const r = root.getBoundingClientRect();
+      root.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
+      root.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+    };
+    root.addEventListener('pointermove', move);
+
+    const spare: { src: string; srcset: string }[] = JSON.parse(root.dataset.spare || '[]');
+    let timer = 0;
+    if (spare.length) {
+      let k = 0;
+      timer = window.setInterval(() => {
+        const tile = tiles[Math.floor(Math.random() * tiles.length)];
+        const current = tile.querySelector('img');
+        if (!current) return;
+        const nextPhoto = spare[k++ % spare.length];
+        const next = current.cloneNode() as HTMLImageElement;
+        next.classList.add('am-next');
+        next.src = nextPhoto.src;
+        if (nextPhoto.srcset) next.srcset = nextPhoto.srcset;
+        else next.removeAttribute('srcset');
+        next.onload = () => {
+          tile.appendChild(next);
+          requestAnimationFrame(() => next.classList.remove('am-next'));
+          setTimeout(() => {
+            // the photo it replaced goes back into the pool
+            spare.push({ src: current.currentSrc || current.src, srcset: current.getAttribute('srcset') ?? '' });
+            current.remove();
+          }, 1300);
+        };
+      }, 3200);
+    }
+    stop = () => {
+      root.removeEventListener('pointermove', move);
+      clearInterval(timer);
+    };
+  });
+  document.addEventListener('astro:before-swap', () => {
+    stop?.();
+    stop = null;
+  });
+</script>

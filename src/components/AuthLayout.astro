@@ -1,9 +1,10 @@
 ---
 import { requiresAccount } from '../lib/accessGate';
-import { createStorage, getDbConfig } from '../lib/config';
+import { getDbConfig } from '../lib/config';
 import { getDb } from '../lib/db';
 import { getDictionary, type Locale } from '../lib/i18n';
-import { getFeaturedPhotos, getPhotoImageUrls, getPublishedPhotos } from '../lib/photos';
+import AuthMosaic from './AuthMosaic.astro';
+import type { PhotoDoc } from '../lib/photos';
 
 /**
  * The frame both sign-in and register sit in: a photograph on one side, the form on the
@@ -32,13 +33,24 @@ const { lang, mode, next } = Astro.props;
 const t = getDictionary(lang);
 
 const db = await getDb(getDbConfig());
-const storage = createStorage();
-// A featured photograph first, falling back to whatever is newest: an empty catalogue
-// drops the image column rather than rendering an empty half-screen.
-const [hero] = await getFeaturedPhotos(db, 1);
-const [fallback] = hero ? [] : await getPublishedPhotos(db);
-const cover = hero ?? fallback ?? null;
-const urls = cover ? getPhotoImageUrls(cover, storage) : null;
+// The mosaic is sport first: photographs from competitions (featured ones before the
+// rest), then anything else published to fill up. An empty catalogue drops the picture
+// column rather than rendering an empty half-screen.
+const photosCol = db.collection<PhotoDoc>('photos');
+const sport = await photosCol
+  .find({ status: 'published', competitionId: { $ne: null } })
+  .sort({ featured: -1, createdAt: -1, _id: 1 })
+  .limit(14)
+  .toArray();
+const filler =
+  sport.length >= 7
+    ? []
+    : await photosCol
+        .find({ status: 'published', _id: { $nin: sport.map((p) => p._id) } })
+        .sort({ featured: -1, createdAt: -1, _id: 1 })
+        .limit(14 - sport.length)
+        .toArray();
+const mosaicPhotos = [...sport, ...filler];
 
 // True when the visitor was bounced here from a page that needs an account (the gallery,
 // competitions, …), as opposed to choosing to sign in. `next` is already same-site-path
@@ -51,19 +63,8 @@ const registerHref = `/${lang}/account/register?next=${encodeURIComponent(next)}
 
 <div class="grid min-h-[calc(100vh-73px)] md:grid-cols-[1fr_minmax(0,520px)]">
   {
-    urls && cover ? (
-      <aside class="relative hidden overflow-hidden md:block">
-        <img src={cover.lqip} alt="" aria-hidden="true" class="absolute inset-0 h-full w-full scale-105 object-cover blur-md" />
-        <picture>
-          <source srcset={urls.webp} type="image/webp" />
-          <img src={urls.jpeg} alt="" aria-hidden="true" class="absolute inset-0 h-full w-full object-cover" />
-        </picture>
-        <div class="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/20 to-transparent"></div>
-        <div class="absolute inset-x-0 bottom-0 p-8">
-          <p class="font-display text-2xl text-surface">{t.account.heroTitle}</p>
-          <p class="mt-2 max-w-sm text-sm text-surface/80">{t.account.heroBody}</p>
-        </div>
-      </aside>
+    mosaicPhotos.length > 0 ? (
+      <AuthMosaic photos={mosaicPhotos} title={t.account.heroTitle} body={t.account.heroBody} />
     ) : (
       <aside class="hidden md:block"></aside>
     )
