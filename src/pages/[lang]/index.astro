@@ -373,6 +373,7 @@ const afterAuth = encodeURIComponent(`/${lang}/gallery`);
                 <p class="h-gear-cat">{L(e.category)}</p>
                 <h3 class="h-gear-name">{e.name}</h3>
                 {L(e.description) && <p class="h-gear-desc">{L(e.description)}</p>}
+                {e.credit && <p class="h-gear-credit">{e.credit}</p>}
               </article></div>
             ))}
           </div>

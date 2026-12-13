@@ -388,7 +388,7 @@ export const es: Dictionary = {
   },
   portfolio: {
     title: 'Portafolio',
-    intro: 'Trabajo personal fuera de las competencias: paisaje y vida silvestre.',
+    intro: 'Una selección del mejor trabajo deportivo, más allá de una sola competencia.',
     empty: 'Todavía no hay fotografías publicadas.',
   },
   detail: {
@@ -424,10 +424,10 @@ export const es: Dictionary = {
     contactTitle: 'Contacto',
     contactLocation: 'Cuenca, Ecuador',
     contactInvite: '¿Organizas una competencia? Escríbeme para cubrirla.',
-    portfolioNote: 'Del portafolio personal — paisaje y vida silvestre.',
+    portfolioNote: 'Del portafolio — fotografía deportiva.',
     // BORRADOR — pendiente de revisión de José. Escrito a propósito sin premios, clientes
     // ni años de experiencia: nada aquí afirma algo que no se pueda verificar.
-    body: 'José Valdiviezo es un fotógrafo radicado en Cuenca, Ecuador. Su trabajo se centra en la fotografía deportiva: el instante decidido, el gesto del esfuerzo y la tensión de la competencia. Cada competencia se publica como una galería propia, para que quienes participaron puedan encontrar sus fotografías. Junto a ese trabajo mantiene un portafolio de paisaje y vida silvestre, donde la misma atención a la luz natural se toma su tiempo.',
+    body: 'José Valdiviezo es un fotógrafo radicado en Cuenca, Ecuador. Su trabajo se centra en la fotografía deportiva: el instante decidido, el gesto del esfuerzo y la tensión de la competencia. Cada competencia se publica como una galería propia, para que quienes participaron puedan encontrar sus fotografías. También trabaja con atletas, clubes y marcas que buscan imágenes deportivas con carácter.',
   },
   cart: {
     title: 'Carrito',
