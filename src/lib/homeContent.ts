@@ -120,6 +120,56 @@ export type HomeContentDoc = HomeContent & { _id: string; updatedAt: Date };
 
 const L = (es: string, en: string): LocalizedText => ({ es, en });
 
+const gearImage = (assetKey: string): ImageSlot => ({ photoId: null, assetKey, treatment: 'color' });
+
+/**
+ * Gear José added on 2026-12-14, with the product photos he supplied. Exported so
+ * scripts/update-home-gear.ts can append the same items to a home page already saved in
+ * Mongo (a saved equipment section replaces these defaults wholesale).
+ */
+export const NEW_GEAR_2026_12: HomeContent['equipment']['items'] = [
+  {
+    name: 'Canon EOS Rebel T5i',
+    category: L('Cámara', 'Camera'),
+    description: L(
+      'APS-C de 18 MP, ráfaga de 5 fps y pantalla abatible para ángulos bajos junto a la pista.',
+      '18 MP APS-C, 5 fps bursts and a vari-angle screen for low angles beside the course.',
+    ),
+    image: gearImage('/home/gear-canon-t5i.webp'),
+    credit: '',
+  },
+  {
+    name: 'Canon EOS Rebel T6',
+    category: L('Cámara', 'Camera'),
+    description: L(
+      'APS-C de 18 MP con Wi-Fi integrado: un segundo cuerpo ligero para cubrir más puntos del evento.',
+      '18 MP APS-C with built-in Wi-Fi: a light second body to cover more points of the event.',
+    ),
+    image: gearImage('/home/gear-canon-t6.webp'),
+    credit: '',
+  },
+  {
+    name: 'DJI Mini 3',
+    category: L('Dron', 'Drone'),
+    description: L(
+      'Menos de 249 g, video 4K HDR y toma vertical nativa: la competencia vista desde el aire.',
+      'Under 249 g, 4K HDR video and native vertical shooting: the race seen from the air.',
+    ),
+    image: gearImage('/home/gear-dji-mini-3.webp'),
+    credit: '',
+  },
+  {
+    name: 'DJI Avata 360',
+    category: L('Dron', 'Drone'),
+    description: L(
+      'Dron FPV con cámara 360° en 8K: sigue al deportista de cerca y elige el encuadre después.',
+      'FPV drone with an 8K 360° camera: it follows the athlete up close and you pick the framing later.',
+    ),
+    image: gearImage('/home/gear-dji-avata-360.webp'),
+    credit: '',
+  },
+];
+
 /**
  * What the page says before the admin has saved anything. Deliberately only claims that
  * José has given or the repository already states (Ecuador, sport only, the Canon
@@ -224,8 +274,9 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
           '24 MP full frame, 10 fps bursts and 693 autofocus points that track the athlete across the frame.',
         ),
         image: { photoId: null, assetKey: '/home/gear-sony-a7iii.webp', treatment: 'color' },
-        credit: 'Foto: 昼落ち, Wikimedia Commons, CC BY-SA 4.0 (fondo eliminado)',
+        credit: '',
       },
+      ...NEW_GEAR_2026_12,
     ],
   },
   stats: { enabled: true, showLiveCounts: true, items: [] },
