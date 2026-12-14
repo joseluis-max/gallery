@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import BarChart from '../../../components/admin/BarChart.astro';
 import ColumnChart from '../../../components/admin/ColumnChart.astro';
@@ -78,7 +79,7 @@ const revenueDelta = dashboard ? percentChange(dashboard.kpis.revenueThisMonthCe
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        <title>Admin — José Valdiviezo</title>
+        <title>Admin — {SITE_NAME}</title>
         <script is:inline>
           {`(function () {
             var stored = localStorage.getItem('theme');
@@ -97,7 +98,7 @@ const revenueDelta = dashboard ? percentChange(dashboard.kpis.revenueThisMonthCe
               </svg>
             </span>
             <span>
-              <span class="block font-display text-base leading-tight">José Valdiviezo</span>
+              <span class="block font-display text-base leading-tight">{SITE_NAME}</span>
               <span class="block text-[10px] uppercase tracking-[0.14em] text-ink-muted">Admin panel</span>
             </span>
           </div>

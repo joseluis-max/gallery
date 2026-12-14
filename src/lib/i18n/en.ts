@@ -14,7 +14,7 @@ export const en: Dictionary = {
     viewAll: 'View all competitions',
   },
   home: {
-    heroTitle: 'José Valdiviezo',
+    heroTitle: 'C&C Photography',
     heroSubtitle: 'Sports Photography — Ecuador',
     heroBody: 'Every competition is published as its own gallery, so the people who were there can find themselves in it.',
     featuredTitle: 'Featured selection',
@@ -34,7 +34,7 @@ export const en: Dictionary = {
       scroll: 'Scroll',
       photosCount: 'Photographs published',
       competitionsCount: 'Competitions covered',
-      writeEmail: 'Email me',
+      writeEmail: 'Email us',
       whatsapp: 'WhatsApp',
       instagram: 'Instagram',
       viewPhoto: 'View photograph',
@@ -54,7 +54,7 @@ export const en: Dictionary = {
   },
   competitions: {
     title: 'Competitions',
-    intro: 'Sporting events José has photographed. Each gallery collects the photographs from that day.',
+    intro: 'Sporting events photographed by C&C Photography. Each gallery collects the photographs from that day.',
     empty: 'No competitions published yet.',
     photoCount: '{count} photographs',
     backToAll: 'Back to competitions',
@@ -94,15 +94,15 @@ export const en: Dictionary = {
     downloadAgain: 'Download again',
   },
   about: {
-    title: 'About José',
+    title: 'About C&C Photography',
     eyebrow: 'About',
     contactTitle: 'Contact',
     contactLocation: 'Ecuador',
-    contactInvite: 'Organising a competition? Write to me about covering it.',
+    contactInvite: 'Organising a competition? Write to us about covering it.',
     portfolioNote: 'From the portfolio — sports photography.',
     // DRAFT — pending José's review. Deliberately written without awards, clients or
     // years of experience: nothing here claims anything that can't be verified.
-    body: "José Valdiviezo is a photographer based in Ecuador. His work centres on sports photography — the decisive moment, the shape of real effort, the tension of a close finish. Every competition is published as its own gallery, so the people who were there can find themselves in it. He also works with athletes, clubs and brands who want sports images with character.",
+    body: "C&C Photography is a team of sports photographers in Ecuador. Our work centres on the decisive moment — the shape of real effort, the tension of a close finish. Every competition is published as its own gallery, so the people who were there can find themselves in it. We also work with athletes, clubs and brands who want sports images with character.",
   },
   cart: {
     title: 'Cart',
@@ -192,14 +192,14 @@ export const en: Dictionary = {
     methodTransfer: 'Bank transfer',
   },
   email: {
-    subject: 'Your order #{order} — José Valdiviezo',
+    subject: 'Your order #{order} — C&C Photography',
     intro: 'Thank you for your purchase. Your digital files are ready to download.',
     downloadsTitle: 'Your downloads',
     download: 'Download',
     validity: 'Each link is valid for {days} day(s) and up to {uses} downloads.',
     total: 'Total',
     viewOrder: 'View your order',
-    footer: 'José Valdiviezo — Photography',
+    footer: 'C&C Photography — Sports photography',
     transferReceived: {
       subject: 'We have your receipt — order #{order}',
       intro: 'Thank you. We have received the receipt for your transfer and are checking it.',

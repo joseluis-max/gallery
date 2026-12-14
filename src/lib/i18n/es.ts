@@ -343,7 +343,7 @@ export const es: Dictionary = {
     viewAll: 'Ver todas las competencias',
   },
   home: {
-    heroTitle: 'José Valdiviezo',
+    heroTitle: 'C&C Photography',
     heroSubtitle: 'Fotografía deportiva — Ecuador',
     heroBody: 'Cada competencia se publica como su propia galería, para que quienes corrieron puedan encontrarse.',
     featuredTitle: 'Selección destacada',
@@ -363,7 +363,7 @@ export const es: Dictionary = {
       scroll: 'Desliza',
       photosCount: 'Fotografías publicadas',
       competitionsCount: 'Competencias cubiertas',
-      writeEmail: 'Escríbeme',
+      writeEmail: 'Escríbenos',
       whatsapp: 'WhatsApp',
       instagram: 'Instagram',
       viewPhoto: 'Ver fotografía',
@@ -383,7 +383,7 @@ export const es: Dictionary = {
   },
   competitions: {
     title: 'Competencias',
-    intro: 'Eventos deportivos cubiertos por José. Cada galería reúne las fotografías de esa jornada.',
+    intro: 'Eventos deportivos cubiertos por C&C Photography. Cada galería reúne las fotografías de esa jornada.',
     empty: 'Todavía no hay competencias publicadas.',
     photoCount: '{count} fotografías',
     backToAll: 'Volver a competencias',
@@ -423,15 +423,15 @@ export const es: Dictionary = {
     downloadAgain: 'Descargar de nuevo',
   },
   about: {
-    title: 'Acerca de José',
+    title: 'Acerca de C&C Photography',
     eyebrow: 'Acerca de',
     contactTitle: 'Contacto',
     contactLocation: 'Ecuador',
-    contactInvite: '¿Organizas una competencia? Escríbeme para cubrirla.',
+    contactInvite: '¿Organizas una competencia? Escríbenos para cubrirla.',
     portfolioNote: 'Del portafolio — fotografía deportiva.',
     // BORRADOR — pendiente de revisión de José. Escrito a propósito sin premios, clientes
     // ni años de experiencia: nada aquí afirma algo que no se pueda verificar.
-    body: 'José Valdiviezo es un fotógrafo radicado en Ecuador. Su trabajo se centra en la fotografía deportiva: el instante decidido, el gesto del esfuerzo y la tensión de la competencia. Cada competencia se publica como una galería propia, para que quienes participaron puedan encontrar sus fotografías. También trabaja con atletas, clubes y marcas que buscan imágenes deportivas con carácter.',
+    body: 'C&C Photography es un equipo de fotógrafos deportivos en Ecuador. Nuestro trabajo se centra en el instante decisivo: el gesto del esfuerzo y la tensión de la competencia. Cada competencia se publica como una galería propia, para que quienes participaron puedan encontrar sus fotografías. También trabajamos con atletas, clubes y marcas que buscan imágenes deportivas con carácter.',
   },
   cart: {
     title: 'Carrito',
@@ -521,14 +521,14 @@ export const es: Dictionary = {
     methodTransfer: 'Transferencia bancaria',
   },
   email: {
-    subject: 'Tu pedido #{order} — José Valdiviezo',
+    subject: 'Tu pedido #{order} — C&C Photography',
     intro: 'Gracias por tu compra. Tus archivos digitales están listos para descargar.',
     downloadsTitle: 'Tus descargas',
     download: 'Descargar',
     validity: 'Cada enlace es válido por {days} día(s) y hasta {uses} descargas.',
     total: 'Total',
     viewOrder: 'Ver tu pedido',
-    footer: 'José Valdiviezo — Fotografía',
+    footer: 'C&C Photography — Fotografía deportiva',
     transferReceived: {
       subject: 'Recibimos tu comprobante — pedido #{order}',
       intro: 'Gracias. Recibimos el comprobante de tu transferencia y lo estamos verificando.',

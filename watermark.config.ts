@@ -5,7 +5,7 @@ import type { WatermarkConfig } from './src/lib/images.ts';
 // rock. Passed as a function parameter (not read as a module-level constant) everywhere
 // it's used, so the admin draft editor can override position/opacity per photo.
 export const defaultWatermarkConfig: WatermarkConfig = {
-  text: '© José Valdiviezo',
+  text: '© C&C Photography',
   widthPct: 0.2,
   insetPct: 0.03,
   opacity: 0.55,

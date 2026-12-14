@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 import { ObjectId } from 'mongodb';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { findLatestTransferForOrder } from '../../../lib/bankTransfer';
@@ -117,7 +118,7 @@ const paymentMethodLabel =
   order.payment?.method === 'transfer' ? t.order.methodTransfer : order.payment ? t.order.methodPayphone : null;
 ---
 
-<BaseLayout title={`${lang === 'es' ? 'Pedido' : 'Order'} #${order._id.toString()} — José Valdiviezo`} lang={lang}>
+<BaseLayout title={`${lang === 'es' ? 'Pedido' : 'Order'} #${order._id.toString()} — ${SITE_NAME}`} lang={lang}>
   <div class="mx-auto max-w-3xl px-6 py-10">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>

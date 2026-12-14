@@ -129,7 +129,7 @@ const afterAuth = encodeURIComponent(`/${lang}/gallery`);
           {heroBg && <HomeImage image={heroBg} eager sizes="100vw" imgClass="h-cover" />}
         </div>
         <div class="h-hero-glow" aria-hidden="true"></div>
-        <h1 class="h-hero-title" data-depth="1.2">
+        <h1 class="h-hero-title" data-depth="1.2" style={`--chars:${Math.max(6, ...heroLines.map((l) => [...l].length))}`}>
           {
             heroLines.map((line, li) => (
               <span class="h-line">

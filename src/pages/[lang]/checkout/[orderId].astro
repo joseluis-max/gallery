@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 // Where the buyer pays: by direct bank transfer, the only way to pay. This page shows the
 // account to send the money to and takes back a comprobante (the receipt of that transfer).
 //
@@ -89,7 +90,7 @@ const accountRows = [
 ];
 ---
 
-<BaseLayout title={`${t.transfer.title} — José Valdiviezo`} lang={lang}>
+<BaseLayout title={`${t.transfer.title} — ${SITE_NAME}`} lang={lang}>
   <div
     class="mx-auto max-w-6xl px-6 py-10"
     data-transfer-page

@@ -298,7 +298,9 @@ body[data-immersive] > footer {
   margin-top: -12vh;
   font-family: var(--font-hero);
   font-weight: 200;
-  font-size: clamp(3.6rem, 15.5vw, 17rem);
+  /* Long names ("C&C Photography") shrink so the longest line still fits the screen. */
+  --fit: calc(88vw / (var(--chars, 6) * 0.62 + 0.5));
+  font-size: min(clamp(3.6rem, 15.5vw, 17rem), var(--fit));
   line-height: 0.82;
   letter-spacing: -0.04em;
   text-transform: uppercase;
@@ -361,13 +363,15 @@ body[data-immersive] > footer {
   height: 94%;
 }
 .home .h-hero:has(.h-hero-cutout) .h-hero-cutout .hi {
-  width: auto;
-  aspect-ratio: 1062 / 1226;
+  /* Any cutout shape fits: a single portrait or the whole team side by side. The image
+     keeps its own proportions and sits on the bottom-right corner of this box. */
+  width: min(56vw, 100%);
   height: 100%;
   /* A cold rim light so a studio cutout belongs to a navy night scene. */
   filter: drop-shadow(-14px 0 28px #3b6dff55) drop-shadow(0 40px 60px #000c) contrast(1.05) saturate(0.92);
 }
 .home .h-hero:has(.h-hero-cutout) .h-hero-cutout img {
+  object-position: right bottom;
   /* Fades the cropped bottom edge into the page instead of a hard cut. */
   -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
@@ -1249,7 +1253,7 @@ body[data-immersive] > footer {
     display: none;
   }
   .home .h-hero-title {
-    font-size: 18vw;
+    font-size: min(18vw, var(--fit));
   }
   .home .h-hero:has(.h-hero-cutout) .h-hero-cutout {
     height: 52%;
@@ -1257,9 +1261,15 @@ body[data-immersive] > footer {
     justify-content: center;
     padding: 0;
   }
+  .home .h-hero:has(.h-hero-cutout) .h-hero-cutout .hi {
+    width: 100%;
+  }
+  .home .h-hero:has(.h-hero-cutout) .h-hero-cutout img {
+    object-position: center bottom;
+  }
   .home .h-hero:has(.h-hero-cutout) .h-hero-title {
     margin-top: -64vh;
-    font-size: 16vw;
+    font-size: min(16vw, var(--fit));
   }
   .home .h-hero:has(.h-hero-cutout) .h-hero-copy {
     max-width: none;

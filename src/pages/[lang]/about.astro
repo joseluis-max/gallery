@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../lib/brand';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { createStorage, getDbConfig } from '../../lib/config';
 import { getDb } from '../../lib/db';
@@ -22,7 +23,7 @@ const frames = (await getPublishedPhotos(db, { competitionId: null })).slice(0, 
 });
 ---
 
-<BaseLayout title={`${t.about.title} — José Valdiviezo`} description={t.about.body} lang={lang}>
+<BaseLayout title={`${t.about.title} — ${SITE_NAME}`} description={t.about.body} lang={lang}>
   {/*
     Two rails: the writing on the left at a readable measure, three of his own frames on
     the right. There is no photograph of José in the repository, and his work says more

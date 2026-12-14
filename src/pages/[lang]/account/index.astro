@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 import { ObjectId } from 'mongodb';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getDbConfig } from '../../../lib/config';
@@ -30,7 +31,7 @@ function fmt(cents: number): string {
 }
 ---
 
-<BaseLayout title={`${t.account.accountTitle} — José Valdiviezo`} lang={lang}>
+<BaseLayout title={`${t.account.accountTitle} — ${SITE_NAME}`} lang={lang}>
   <div
     class="mx-auto max-w-3xl px-6 py-10"
     data-account-page

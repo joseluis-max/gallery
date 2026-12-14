@@ -99,7 +99,7 @@ export function getEmailer(): EmailProvider {
     driver: 'mailgun',
     apiKey: required('MAILGUN_API_KEY', env.MAILGUN_API_KEY, 'EMAIL_DRIVER=mailgun'),
     domain,
-    from: env.MAILGUN_FROM || `José Valdiviezo <no-reply@${domain}>`,
+    from: env.MAILGUN_FROM || `C&C Photography <no-reply@${domain}>`,
     baseUrl: env.MAILGUN_BASE_URL,
     timeoutMs: 10_000,
   });

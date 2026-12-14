@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../lib/brand';
 import { ClientRouter } from 'astro:transitions';
 import ThemeToggle from '../components/ThemeToggle.astro';
 import ThemeScript from '../components/ThemeScript.astro';
@@ -81,6 +82,7 @@ const alternates = LOCALES.map((locale) => ({
     <link rel="alternate" hreflang="x-default" href={alternates[0].href} />
 
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:title" content={title} />
     {description && <meta property="og:description" content={description} />}
     <meta property="og:url" content={canonicalUrl} />
@@ -131,7 +133,7 @@ const alternates = LOCALES.map((locale) => ({
         photographs.
       */}
       <header class="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border bg-surface/85 px-6 py-4 backdrop-blur-md supports-[not(backdrop-filter:blur(0))]:bg-surface md:px-12">
-        <a href={`/${lang}/`} class="font-display text-lg tracking-wide">José Valdiviezo</a>
+        <a href={`/${lang}/`} class="font-display text-lg tracking-wide">{SITE_NAME}</a>
 
         {/* Desktop */}
         <nav class="hidden items-center gap-5 text-sm text-ink-muted md:flex" aria-label="Primary">
@@ -231,7 +233,7 @@ const alternates = LOCALES.map((locale) => ({
 
     <slot name="footer">
       <footer class="px-6 py-12 md:px-12 text-sm text-ink-muted">
-        <p>&copy; {new Date().getFullYear()} José Valdiviezo — Ecuador</p>
+        <p>&copy; {new Date().getFullYear()} {SITE_NAME} — Ecuador</p>
       </footer>
     </slot>
   </body>
