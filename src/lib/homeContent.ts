@@ -170,6 +170,10 @@ export const NEW_GEAR_2026_12: HomeContent['equipment']['items'] = [
   },
 ];
 
+/** Both photographers together, composed from their cutouts (José's portrait and
+ *  Cristian's full-length photo). Shown in front of the hero title. */
+export const HERO_GROUP_CUTOUT = '/home/team-cutout.webp';
+
 /**
  * What the page says before the admin has saved anything. Deliberately only claims that
  * José has given or the repository already states (Ecuador, sport only, the Canon
@@ -178,13 +182,13 @@ export const NEW_GEAR_2026_12: HomeContent['equipment']['items'] = [
 export const DEFAULT_HOME_CONTENT: HomeContent = {
   hero: {
     eyebrow: L('Fotografía deportiva — Ecuador', 'Sports photography — Ecuador'),
-    title: L('José Valdiviezo', 'José Valdiviezo'),
+    title: L('C&C Photography', 'C&C Photography'),
     tagline: L(
       'El instante decisivo, la luz exacta. Fotografías que cuentan tu historia en movimiento.',
       'The decisive instant, the exact light. Photographs that tell your story in motion.',
     ),
     background: emptyImage(),
-    cutout: { photoId: null, assetKey: '/home/jose-cutout.webp', treatment: 'color' },
+    cutout: { photoId: null, assetKey: HERO_GROUP_CUTOUT, treatment: 'color' },
     primaryCta: { label: L('Explorar la galería', 'Explore the gallery'), href: '/{lang}/gallery' },
     secondaryCta: { label: L('Contratar cobertura', 'Book a shoot'), href: '#contacto' },
   },
@@ -284,7 +288,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
     enabled: true,
     eyebrow: L('Contacto', 'Contact'),
     title: L('Hagamos que tu evento se vea épico', "Let's make your event look epic"),
-    body: L('¿Organizas una competencia o necesitas una sesión? Escríbeme y conversemos.', 'Organising a race or need a shoot? Write to me and let’s talk.'),
+    body: L('¿Organizas una competencia o necesitas una sesión? Escríbenos y conversemos.', 'Organising a race or need a shoot? Write to us and let’s talk.'),
     email: 'luisj.valdiviezo20@gmail.com',
     whatsapp: '+593984226554',
     instagram: 'pepe_photo_wildlife',

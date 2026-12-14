@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 import BuyPanel from '../../../components/BuyPanel.astro';
 import Lightbox from '../../../components/Lightbox.astro';
 import PhotoNav from '../../../components/PhotoNav.astro';
@@ -85,7 +86,7 @@ if (photo) {
     name: title,
     description,
     image: urls.jpeg,
-    brand: { '@type': 'Person', name: 'José Valdiviezo' },
+    brand: { '@type': 'Brand', name: SITE_NAME },
     // A plain Offer, not AggregateOffer: there's exactly one price now that sizes and
     // paper stocks are gone, and `lowPrice` with no `highPrice` described a range that
     // never existed. Volume discounts deliberately aren't modelled here — they're a
@@ -102,7 +103,7 @@ if (photo) {
 ---
 
 <BaseLayout
-  title={photo ? `${title} — José Valdiviezo` : `${t.notFound.photoTitle} — José Valdiviezo`}
+  title={photo ? `${title} — ${SITE_NAME}` : `${t.notFound.photoTitle} — ${SITE_NAME}`}
   description={photo ? description : undefined}
   lang={lang}
   ogImage={photo ? urls!.jpeg : undefined}

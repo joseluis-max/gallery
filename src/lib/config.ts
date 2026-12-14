@@ -120,7 +120,7 @@ export function createEmailer(): EmailProvider {
     // makes it a better default than a third variable that has to be correct before
     // anything can send at all. Set MAILGUN_FROM to control the display name or use a
     // reply-able address.
-    from: MAILGUN_FROM || `José Valdiviezo <no-reply@${domain}>`,
+    from: MAILGUN_FROM || `C&C Photography <no-reply@${domain}>`,
     baseUrl: MAILGUN_BASE_URL,
     timeoutMs: MAILGUN_TIMEOUT_MS,
   });

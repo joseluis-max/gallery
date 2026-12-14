@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../lib/brand';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { buildCartView } from '../../lib/cartView';
 import { createStorage, getDbConfig, getDownloadConfig } from '../../lib/config';
@@ -21,7 +22,7 @@ const { ttlDays, maxUses } = getDownloadConfig();
 const trustLinks = t.cart.trustLinks.replace('{days}', String(ttlDays)).replace('{uses}', String(maxUses));
 ---
 
-<BaseLayout title={`${t.cart.title} — José Valdiviezo`} lang={lang}>
+<BaseLayout title={`${t.cart.title} — ${SITE_NAME}`} lang={lang}>
   <div
     class="mx-auto max-w-5xl px-6 py-10"
     data-cart-page

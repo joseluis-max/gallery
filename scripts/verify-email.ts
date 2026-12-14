@@ -42,7 +42,7 @@ async function main() {
   try {
     await getEmailer().send({
       to,
-      subject: `Prueba de envío — José Valdiviezo (${sentAt})`,
+      subject: `Prueba de envío — C&C Photography (${sentAt})`,
       text: [
         'This is a test message from `pnpm verify-email`.',
         '',

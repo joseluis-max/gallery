@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../lib/brand';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { createStorage, getDbConfig } from '../lib/config';
 import { getDb } from '../lib/db';
@@ -43,7 +44,7 @@ try {
 }
 ---
 
-<BaseLayout title={`${copy.title} — José Valdiviezo`} lang={lang}>
+<BaseLayout title={`${copy.title} — ${SITE_NAME}`} lang={lang}>
   <div class="mx-auto max-w-xl px-6 py-20 text-center">
     <span class="inline-flex h-11 w-11 items-center justify-center rounded-full bg-accent-wash text-accent">
       <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

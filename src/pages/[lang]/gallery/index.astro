@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 import MosaicGrid, { type GridItem } from '../../../components/MosaicGrid.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { createStorage, getDbConfig } from '../../../lib/config';
@@ -43,7 +44,7 @@ const items: GridItem[] = photos.map((photo) => {
 });
 ---
 
-<BaseLayout title={`${t.gallery.title} — José Valdiviezo`} description={t.about.body} lang={lang}>
+<BaseLayout title={`${t.gallery.title} — ${SITE_NAME}`} description={t.about.body} lang={lang}>
   <div class="px-6 pb-5 pt-9 md:px-12" data-gallery data-no-results={t.gallery.searchNoResults}>
     <div class="flex flex-wrap items-end justify-between gap-4">
       <h1 class="font-display text-3xl">{t.gallery.title}</h1>

@@ -1,4 +1,5 @@
 ---
+import { SITE_NAME } from '../../../lib/brand';
 import MosaicGrid, { type GridItem } from '../../../components/MosaicGrid.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { formatCompetitionDate, getCompetitionBySlug, resolveCoverPhoto } from '../../../lib/competitions';
@@ -57,7 +58,7 @@ if (competition) {
 ---
 
 <BaseLayout
-  title={competition ? `${competition.name[lang]} — José Valdiviezo` : `${t.notFound.photoTitle} — José Valdiviezo`}
+  title={competition ? `${competition.name[lang]} — ${SITE_NAME}` : `${t.notFound.photoTitle} — ${SITE_NAME}`}
   description={competition?.description[lang] || undefined}
   lang={lang}
 >

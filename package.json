@@ -20,7 +20,8 @@
     "verify-email": "tsx scripts/verify-email.ts",
     "generate:placeholders": "tsx scripts/generate-placeholders.ts",
     "create-admin": "tsx scripts/create-admin.ts",
-    "update-home-gear": "tsx scripts/update-home-gear.ts"
+    "update-home-gear": "tsx scripts/update-home-gear.ts",
+    "update-home-brand": "tsx scripts/update-home-brand.ts"
   },
   "dependencies": {
     "@astrojs/node": "11.0.2",
